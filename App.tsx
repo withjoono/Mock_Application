@@ -13,6 +13,7 @@ import SupportStrategyScreen from './screens/SupportStrategyScreen';
 import MockApplyScreen from './screens/MockApplyScreen';
 import ScoreAnalysisScreen from './screens/ScoreAnalysisScreen';
 import SeasonApplyScreen from './screens/SeasonApplyScreen';
+import { LoginScreen, RegisterScreen } from './screens/AuthScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -24,6 +25,8 @@ function RootStack() {
       }}
     >
       <Stack.Screen name="Home" component={MainScreen} />
+      <Stack.Screen name="Login" component={LoginScreen} />
+      <Stack.Screen name="Register" component={RegisterScreen} />
       <Stack.Screen name="ScoreInput" component={StandardScoreInputScreen} />
       <Stack.Screen name="CollegeSelect" component={CollegeSelectScreen} />
       <Stack.Screen name="SupportStatus" component={SupportStatusScreen} />

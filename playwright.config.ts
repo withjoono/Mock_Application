@@ -8,7 +8,8 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   reporter: 'html',
   use: {
-    baseURL: 'http://localhost:19006',
+    channel: process.env.PLAYWRIGHT_CHANNEL,
+    baseURL: 'http://localhost:8081',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
@@ -23,8 +24,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npx expo start --web --port 19006',
-    url: 'http://localhost:19006',
+    command: 'npx expo start --web',
+    url: 'http://localhost:8081',
     reuseExistingServer: !process.env.CI,
     timeout: 120 * 1000,
   },

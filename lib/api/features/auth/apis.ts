@@ -1,6 +1,6 @@
 /**
  * Hub 인증 API — 모의지원앱은 Hub를 토큰 발급자로 직접 사용
- * (별도 백엔드가 없으므로 위성앱 SSO 교환 대신 Hub 로그인 API 직행)
+ * 이메일 직접 로그인 + Google/회원가입의 Hub 브라우저 SSO 코드 교환
  */
 
 import { hubPublicClient, hubAuthClient } from '../../instances';
@@ -11,6 +11,21 @@ import {
   clearTokenCache,
 } from '../../token-manager';
 import { IApiResponse, ILoginResponse, IHubMember } from './interfaces';
+import axios from 'axios';
+import { config } from '../../config';
+
+/** Hub DTO는 camelCase. 공통 snake_case 변환을 거치지 않는다. */
+export const exchangeHubSsoAPI = async (code: string): Promise<void> => {
+  const response = await axios.post<IApiResponse<ILoginResponse>>(
+    `${config.apiUrlHub}/auth/sso/verify-code`,
+    { code, serviceId: 'tmoji' },
+    { timeout: config.timeout },
+  );
+  const result = response.data.data;
+  if (!result?.accessToken || !result?.refreshToken) throw new Error('로그인 응답을 확인할 수 없습니다.');
+  await setTokens(result.accessToken, result.refreshToken);
+  updateTokenCache(result.accessToken, result.refreshToken);
+};
 
 /** 이메일 로그인 — 성공 시 토큰을 저장소+캐시에 반영 */
 export const loginWithEmailAPI = async (

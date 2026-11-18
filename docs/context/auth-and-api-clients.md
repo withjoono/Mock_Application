@@ -6,29 +6,30 @@ type: reference
 
 # 인증 · API 클라이언트
 
-## 1. 인증은 Hub 계정 — 다만 sso_code 흐름이 아니다
+## 1. 인증은 Hub 계정 — 이메일 직접 로그인 + Google·가입 브라우저 연결
 
-다른 위성앱(웹)은 `sso_code` 를 백엔드가 Hub 로 교환하는 Backend Token Exchange 를 쓴다.
-이 앱은 **모바일**이라 브라우저 리다이렉트를 쓰지 않고, Hub 백엔드로 **이메일/비밀번호를 직접** 보낸다.
+2026-11-18 사용자 요청으로 앱에 로그인·회원가입 전용 UI를 추가했다. 계정과 토큰의 주인은 계속 Hub다.
+이메일은 기존 `POST /auth/login/email`을 사용하고, Google 로그인과 회원가입은
+T스쿨 공식 인증 화면을 시스템 브라우저로 열어 처리한다. 성공 시 일회용 SSO 코드로 앱에 돌아온다.
 
-`lib/api/features/auth/apis.ts`
+| 함수/화면 | Hub 라우트 |
+|---|---|
+| `loginWithEmailAPI` | `POST /auth/login/email` |
+| `openHubAuth` | 웹 `/auth/mobile` (Google 또는 공식 가입 폼) |
+| `exchangeHubSsoAPI` | `POST /auth/sso/verify-code`, serviceId=`tmoji` |
+| 프로필 | `GET /auth/me` |
+| 로그아웃 | `POST /auth/logout` |
+| 탈퇴 | `DELETE /account/me` |
 
-| 함수 | 클라이언트 | Hub 라우트 |
-|---|---|---|
-| `loginWithEmailAPI` | `hubPublicClient` | `POST /auth/login/email` |
-| (프로필 조회) | `hubAuthClient` | `GET /auth/me` |
-| (로그아웃) | `hubAuthClient` | `POST /auth/logout` |
-| (회원 탈퇴) | `hubAuthClient` | `DELETE /account/me` |
-
-**계정·JWT 의 주인은 Hub 다.** 자체 회원 테이블·자체 로그인 화면·소셜 로그인을 임의로 추가하지 말 것
-(소셜 로그인을 넣으면 Apple 로그인 제공이 의무가 된다 — `docs/release-checklist.md` 5절 참고).
-
-상태 관리는 `lib/contexts/AuthContext.tsx` 의 `AuthProvider`(App.tsx 최상위) + `useAuthContext()`.
+Google로 가입한 계정의 이메일/비밀번호 로그인 오류는 Google 버튼으로 안내한다.
+브라우저 복귀 주소는 `kr.tskool.mockapply://auth/callback`으로 고정하고 난수 state를 검증한다.
+Hub 프런트 배포와 새 네이티브 빌드가 함께 필요하다.
+구체적인 변경·검증·배포 순서는 [mobile-auth-and-jungsi-entry.md](../mobile-auth-and-jungsi-entry.md)를 따른다.
 
 ### 회원 탈퇴는 제거 금지
 
 `DELETE /account/me` 는 **Apple/Google 스토어 심사 필수 요건**이다(앱 내 계정 삭제).
-MainScreen 프로필 아래에서 2단계 확인 후 실행된다. Hub 쪽에서 개인정보 익명화 + 계정 정지 + `ma_*` 데이터 삭제를 수행한다.
+정시 화면의 계정 메뉴에서 2단계 확인 후 실행된다. Hub 쪽에서 개인정보 익명화 + 계정 정지 + `ma_*` 데이터 삭제를 수행한다.
 
 미해결로 남은 항목(체크리스트 3절, **확인 필요**):
 - 탈퇴 시 refresh token 서버측 블랙리스트 없음 — 익명화로 재로그인은 막히지만 **발급된 access token 은 최대 2h 유효**.

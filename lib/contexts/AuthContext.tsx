@@ -7,6 +7,8 @@ import React, {
   ReactNode,
 } from 'react';
 import { initializeTokenCache, getCachedAccessToken, setLogoutHandler } from '../api';
+import { clearTokens, clearTokenCache } from '../api/token-manager';
+import { openHubAuth, HubAuthMethod } from '../auth-session';
 import {
   loginWithEmailAPI,
   fetchMeAPI,
@@ -22,6 +24,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   /** 이메일 로그인 — 실패 시 에러 메시지 반환, 성공 시 null */
   loginWithEmail: (email: string, password: string) => Promise<string | null>;
+  loginWithHub: (method: HubAuthMethod) => Promise<'success' | 'cancel'>;
   logout: () => Promise<void>;
   /** 회원 탈퇴 (복구 불가) — 실패 시 에러 메시지 반환, 성공 시 null */
   withdrawAccount: () => Promise<string | null>;
@@ -49,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // 앱 시작: AsyncStorage 토큰 복원 → 세션 검증
+  // 앱 시작: 플랫폼별 토큰 저장소(SecureStore/웹 폴백) 복원 → 세션 검증
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -84,6 +87,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(me);
         return null;
       } catch (e: any) {
+        await clearTokens();
+        clearTokenCache();
         const message =
           e?.response?.data?.message ||
           (e?.response?.status === 401
@@ -94,6 +99,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [],
   );
+
+  const loginWithHub = useCallback(async (method: HubAuthMethod) => {
+    try {
+      if (!(await openHubAuth(method))) return 'cancel' as const;
+      const me = await fetchMeAPI();
+      setUser(me);
+      return 'success' as const;
+    } catch (error) {
+      await clearTokens();
+      clearTokenCache();
+      throw error;
+    }
+  }, []);
 
   const logout = useCallback(async () => {
     await logoutAPI();
@@ -120,6 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoading,
         isAuthenticated: !!user,
         loginWithEmail,
+        loginWithHub,
         logout,
         withdrawAccount,
         refreshUser,

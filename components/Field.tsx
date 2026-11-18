@@ -25,6 +25,7 @@ const Field = forwardRef<TextInput, FieldProps>(function Field(
         {leading}
         <TextInput
           ref={ref}
+          accessibilityLabel={label}
           placeholderTextColor={theme.colors.textSubtle}
           style={[styles.input, style]}
           onFocus={(e) => {

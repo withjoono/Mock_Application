@@ -2,6 +2,7 @@
   "expo": {
     "name": "T 모지",
     "slug": "mock-application",
+    "scheme": "kr.tskool.mockapply",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -43,7 +44,8 @@
     },
     "plugins": [
       "expo-asset",
-      "expo-font"
+      "expo-font",
+      "expo-web-browser"
     ],
     "extra": {
       "eas": {

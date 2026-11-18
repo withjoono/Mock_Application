@@ -7,16 +7,19 @@ import Constants from 'expo-constants';
 
 const ENV = {
   development: {
+    hubWebsiteUrl: 'http://localhost:3000',
     apiUrlNest: 'http://localhost:3001',
     apiUrlSpring: 'http://localhost:8080',
     apiUrlHub: 'http://localhost:4000', // Hub-Backend (SSO·모의지원 ma_*)
   },
   staging: {
+    hubWebsiteUrl: 'https://www.tskool.kr',
     apiUrlNest: 'https://staging-api.example.com',
     apiUrlSpring: 'https://staging-spring.example.com',
     apiUrlHub: 'https://ts-back-nest-479305.du.r.appspot.com',
   },
   production: {
+    hubWebsiteUrl: 'https://www.tskool.kr',
     apiUrlNest: 'https://api.example.com',
     apiUrlSpring: 'https://spring.example.com',
     apiUrlHub: 'https://ts-back-nest-479305.du.r.appspot.com',

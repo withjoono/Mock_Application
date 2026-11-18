@@ -9,12 +9,14 @@ import {
   ActivityIndicator,
   Alert,
   StatusBar,
+  Image,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import theme from '../lib/theme';
 import AppHeader from '../components/AppHeader';
+import AccountMenu from '../components/AccountMenu';
 import AppFooter from '../components/AppFooter';
 import AuthButton from '../components/AuthButton';
 import BottomSheet from '../components/BottomSheet';
@@ -27,6 +29,7 @@ import {
   IMaSusiApplication,
   IMaJungsiApplication,
   IMaStats,
+  IMaSeason,
   MaSeasonType,
   ISusiSearchResult,
   IJungsiSearchResult,
@@ -85,15 +88,18 @@ const toNumber = (value: string | number | null | undefined) => {
   return Number.isFinite(n) ? n : null;
 };
 
-export default function SeasonApplyScreen() {
+export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const insets = useSafeAreaInsets();
-  const { seasonId, title, seasonType } = (route.params || {}) as RouteParams;
+  const { seasonId, title, seasonType } = (season ? {
+    seasonId: season.id, title: `${season.year}학년도 ${SEASON_LABELS[season.seasonType]}`, seasonType: season.seasonType,
+  } : route.params || {}) as RouteParams;
   const seasonLabel = SEASON_LABELS[seasonType] ?? '모의지원';
   const seasonYear = title?.match(/^(\d+)학년도/)?.[1];
   const isSusi = seasonType === 'SUSI';
   const { isAuthenticated } = useAuthContext();
+  const canSubmit = !isAuthenticated || !season || season.isOpen;
 
   const {
     isLoading,
@@ -405,7 +411,9 @@ export default function SeasonApplyScreen() {
   const renderEmptyCard = (badge: string, caption: string, onPress: () => void) => (
     <Pressable
       key={badge}
-      onPress={onPress}
+      onPress={canSubmit ? onPress : undefined}
+      disabled={!canSubmit}
+      accessibilityState={{ disabled: !canSubmit }}
       accessibilityRole="button"
       accessibilityLabel={`${caption}, 대학 선택하기`}
       style={({ pressed }) => [styles.emptyCard, pressed && styles.emptyCardPressed]}
@@ -414,8 +422,8 @@ export default function SeasonApplyScreen() {
         <Text style={[styles.badgeText, styles.badgeTextEmpty]}>{badge}</Text>
       </View>
       <View style={styles.cardHeadText}>
-        <Text style={styles.emptyTitle}>대학 선택하기</Text>
-        <Text style={styles.emptyCaption}>{caption}</Text>
+        <Text style={styles.emptyTitle}>{canSubmit ? isSusi ? `${badge}번째 대학 선택` : `${badge}군 대학 선택` : `${caption} · 접수 기간 외`}</Text>
+        <Text style={styles.emptyCaption}>{canSubmit ? '관심 대학을 찾아 가능성을 확인하세요' : '시즌 운영 기간에 지원할 수 있어요'}</Text>
       </View>
       <View style={styles.addCircle}>
         <Ionicons name="add" size={20} color={theme.colors.bronzeDeep} />
@@ -500,23 +508,19 @@ export default function SeasonApplyScreen() {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={theme.colors.ink} />
-
-      {/* 상단 바: 스크롤해도 고정 */}
+      <StatusBar barStyle="dark-content" backgroundColor={theme.colors.paper} />
       <View style={[styles.topBar, { paddingTop: insets.top }]}>
-        <AppHeader
-          tone="dark"
-          title={seasonLabel}
-          subtitle={seasonYear ? `${seasonYear}학년도` : undefined}
-          onBack={() => navigation.goBack()}
-          right={
-            !isAuthenticated ? (
-              <View style={styles.heroTrialChip}>
-                <Text style={styles.heroTrialText}>체험 중</Text>
-              </View>
-            ) : null
-          }
-        />
+        {season ? (
+          <View style={styles.masthead}>
+            <View style={styles.brandRow}>
+              <Image source={require('../assets/brand-logo.png')} style={styles.brandLogo} resizeMode="contain" accessibilityLabel="T 모지 로고" />
+              <Text style={styles.brandName}>T정시<Text style={styles.brandBy}>  by T스쿨</Text></Text>
+            </View>
+            <AccountMenu />
+          </View>
+        ) : (
+          <AppHeader title={seasonLabel} subtitle={seasonYear ? `${seasonYear}학년도` : undefined} onBack={() => navigation.goBack()} right={<AccountMenu />} />
+        )}
       </View>
 
       <ScrollView
@@ -526,31 +530,37 @@ export default function SeasonApplyScreen() {
         {/* 당겨도 위쪽이 비지 않도록 */}
         <View style={styles.overscroll} />
 
-        {/* 지원 현황 */}
+        <View style={styles.intro}>
+          <View style={styles.editionRow}>
+            <Text style={styles.edition}>{seasonYear ? `${seasonYear} ADMISSIONS` : 'ADMISSIONS PLANNER'}</Text>
+            <View style={styles.editionLine} />
+            <Text style={styles.freeLabel}>무료 모의지원</Text>
+          </View>
+          <Text style={styles.introTitle}>나의 점수, 다음 가능성.</Text>
+          <Text style={styles.introDescription}>가·나·다군의 선택을 더 선명하게.</Text>
+        </View>
         <View style={styles.hero}>
+          <View style={styles.heroOrbit} pointerEvents="none" />
+          <View style={styles.heroOrbitInner} pointerEvents="none" />
           <View style={styles.heroRow}>
-            <View>
-              <Text style={styles.heroKicker}>{isAuthenticated ? '지원 현황' : '체험한 지원'}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.heroKicker}>{isAuthenticated ? '나의 모의지원' : '나의 모의지원 플랜'}</Text>
               <Text style={styles.heroCount}>
-                {showSlots ? filledCount : '-'}
-                <Text style={styles.heroTotal}> / {slotItems.length}</Text>
+                {showSlots ? filledCount : '–'}<Text style={styles.heroTotal}> / {slotItems.length}</Text>
               </Text>
             </View>
-            <Text style={styles.heroRule}>
-              {isSusi ? '최대 6개 대학까지\n지원할 수 있어요' : '가·나·다군에 1곳씩\n지원할 수 있어요'}
-            </Text>
+            <View style={styles.heroAside}>
+              <View style={styles.heroTrialChip}><View style={styles.liveDot} /><Text style={styles.heroTrialText}>{!isAuthenticated ? '로그인 없이 체험' : season && !season.isOpen ? '접수 기간 외' : '모의지원'}</Text></View>
+              <Text style={styles.heroRule}>{isSusi ? '6개 지원 기회,\n나에게 맞는 대학을 찾아보세요.' : '가·나·다군에 한 곳씩,\n지원 전략을 완성하세요.'}</Text>
+            </View>
           </View>
           <View style={styles.progress}>
             {slotItems.map((item) => {
               const filled = showSlots && isSlotFilled(item);
-              return (
-                <View key={item.key} style={styles.progressItem}>
-                  <View style={[styles.progressBar, filled && styles.progressBarFilled]} />
-                  <Text style={[styles.progressLabel, filled && styles.progressLabelFilled]}>
-                    {item.longBadge}
-                  </Text>
-                </View>
-              );
+              return <View key={item.key} style={styles.progressItem}>
+                <View style={[styles.progressBar, filled && styles.progressBarFilled]} />
+                <Text style={[styles.progressLabel, filled && styles.progressLabelFilled]}>{item.longBadge} · {filled ? '선택 완료' : '미선택'}</Text>
+              </View>;
             })}
           </View>
         </View>
@@ -560,14 +570,21 @@ export default function SeasonApplyScreen() {
             <View style={styles.guestBanner}>
               <Ionicons name="eye-outline" size={18} color={theme.colors.bronzeDeep} />
               <View style={styles.guestBannerCopy}>
-                <Text style={styles.guestBannerTitle}>로그인 없이 체험하고 있어요</Text>
+                <Text style={styles.guestBannerTitle}>로그인 없이 먼저 체험하세요</Text>
                 <Text style={styles.guestBannerText} lineBreakStrategyIOS="hangul-word">
-                  대학 검색, 예상 순위, 실시간 경쟁률을 볼 수 있어요. 지원 내역은 저장되지 않습니다.
+                  대학과 점수를 입력해보세요. 체험 결과는 저장되지 않아요.
                 </Text>
               </View>
             </View>
           )}
 
+          <View style={styles.listHeading}>
+            <Text style={styles.listTitle}>나의 지원 리스트</Text>
+            <Text style={styles.listCount}>{filledCount}개 선택</Text>
+          </View>
+          {season && !season.isOpen && isAuthenticated && (
+            <Text style={styles.seasonNotice}>현재 접수 기간이 아닙니다. 기존 지원 현황은 확인할 수 있어요.</Text>
+          )}
           {error && (
             <TouchableOpacity style={styles.errorBox} onPress={clearError} accessibilityRole="button">
               <Ionicons name="alert-circle" size={18} color={theme.colors.negative} />
@@ -626,6 +643,11 @@ export default function SeasonApplyScreen() {
         }
         subtitle={isAuthenticated ? seasonLabel : `${seasonLabel} 합격예측 체험`}
       >
+        <View style={styles.formSteps}>
+          <Text style={[styles.formStep, !form.selected && styles.formStepActive]}>01  대학 선택</Text>
+          <Ionicons name="chevron-forward" size={14} color={theme.colors.textSubtle} />
+          <Text style={[styles.formStep, !!form.selected && styles.formStepActive]}>02  점수 입력</Text>
+        </View>
         {/* 1. 모집단위 */}
         {form.selected ? (
           <View>
@@ -725,7 +747,7 @@ export default function SeasonApplyScreen() {
         )}
 
         {/* 2. 내 점수 */}
-        <Field
+        {form.selected && <Field
           label={isSusi ? '내 내신 등급' : '내 환산점수'}
           placeholder={isSusi ? '1 ~ 9 사이 (예: 2.35)' : '예: 512.4'}
           keyboardType="decimal-pad"
@@ -733,12 +755,13 @@ export default function SeasonApplyScreen() {
           onChangeText={(v) => setForm((p) => ({ ...p, score: v }))}
           hint="순위·평균·분포는 지원자가 직접 입력한 점수를 기준으로 계산됩니다."
           trailing={<Text style={styles.unitText}>{isSusi ? '등급' : '점'}</Text>}
-        />
+        />}
 
         <AuthButton
           label={isAuthenticated ? '모의지원 제출' : '합격예측 보기'}
           onPress={handleSubmit}
           loading={isLoading || previewing}
+          disabled={!form.selected || !form.score.trim() || !canSubmit}
         />
       </BottomSheet>
     </View>
@@ -746,6 +769,30 @@ export default function SeasonApplyScreen() {
 }
 
 const styles = StyleSheet.create({
+  masthead: { paddingHorizontal: 20, minHeight: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  brandRow: { flexDirection: 'row', alignItems: 'center' },
+  brandLogo: { width: 42, height: 48, marginLeft: -6, marginRight: 4 },
+  brandName: { fontSize: 22, fontWeight: '800', letterSpacing: -0.8, color: theme.colors.text },
+  brandBy: { fontSize: 11, fontWeight: '500', letterSpacing: 0, color: theme.colors.textMuted },
+  intro: { paddingHorizontal: 24, paddingTop: 20, paddingBottom: 24 },
+  editionRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
+  edition: { fontSize: 10, letterSpacing: 2, fontWeight: '700', color: theme.colors.bronzeDeep },
+  editionLine: { flex: 1, height: 1, backgroundColor: theme.colors.bronzeLine },
+  freeLabel: { fontSize: 11, color: theme.colors.textMuted },
+  introTitle: { fontSize: 28, letterSpacing: -1.1, lineHeight: 38, fontWeight: '800', color: theme.colors.text },
+  introDescription: { marginTop: 6, fontSize: 14, lineHeight: 22, color: theme.colors.textMuted },
+  heroAside: { flex: 1, alignItems: 'flex-end', gap: 14 },
+  heroOrbit: { position: 'absolute', width: 240, height: 240, right: -60, top: -110, borderRadius: 120, borderWidth: 1, borderColor: 'rgba(210,180,135,0.18)' },
+  heroOrbitInner: { position: 'absolute', width: 200, height: 200, right: -40, top: -90, borderRadius: 100, borderWidth: 1, borderColor: 'rgba(210,180,135,0.12)' },
+  liveDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: theme.colors.bronze },
+  listHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, marginBottom: 2 },
+  listTitle: { fontSize: 19, fontWeight: '700', letterSpacing: -0.5, color: theme.colors.text },
+  listCount: { fontSize: 12, color: theme.colors.bronzeDeep, fontWeight: '600' },
+  seasonNotice: { fontSize: 13, lineHeight: 20, color: theme.colors.textMuted },
+  formSteps: { flexDirection: 'row', gap: 14, alignItems: 'center', paddingBottom: 8 },
+  formStep: { fontSize: 13, fontWeight: '600', color: theme.colors.textMuted },
+  formStepActive: { color: theme.colors.bronzeDeep },
+
   container: {
     flex: 1,
     backgroundColor: theme.colors.paper,
@@ -753,7 +800,7 @@ const styles = StyleSheet.create({
 
   // 상단
   topBar: {
-    backgroundColor: theme.colors.ink,
+    backgroundColor: theme.colors.paper,
     zIndex: 1,
   },
   overscroll: {
@@ -766,11 +813,10 @@ const styles = StyleSheet.create({
   },
   hero: {
     backgroundColor: theme.colors.ink,
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
-    paddingHorizontal: 22,
-    paddingTop: 6,
-    paddingBottom: 22,
+    marginHorizontal: 20,
+    borderRadius: 24,
+    overflow: 'hidden',
+    padding: 24,
   },
   heroRow: {
     flexDirection: 'row',
@@ -784,7 +830,7 @@ const styles = StyleSheet.create({
   },
   heroCount: {
     marginTop: 2,
-    fontSize: 40,
+    fontSize: 48,
     fontWeight: '800',
     letterSpacing: -1,
     color: theme.colors.ivory,
@@ -794,7 +840,7 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '700',
     letterSpacing: 0,
-    color: theme.colors.ivorySubtle,
+    color: theme.colors.ivoryMuted,
   },
   heroRule: {
     marginBottom: 8,
@@ -804,7 +850,10 @@ const styles = StyleSheet.create({
     color: theme.colors.ivoryMuted,
   },
   heroTrialChip: {
-    paddingVertical: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 6,
     paddingHorizontal: 10,
     borderRadius: theme.radii.pill,
     backgroundColor: 'rgba(184, 148, 106, 0.18)',
@@ -834,7 +883,7 @@ const styles = StyleSheet.create({
   progressLabel: {
     fontSize: 11,
     fontWeight: '600',
-    color: theme.colors.ivorySubtle,
+    color: theme.colors.ivoryMuted,
   },
   progressLabelFilled: {
     color: theme.colors.bronze,
@@ -845,8 +894,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    padding: theme.spacing.md,
-    paddingTop: 20,
+    padding: 20,
+    paddingTop: 16,
     gap: 12,
   },
   guestBanner: {
@@ -930,9 +979,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   badge: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 40,
+    height: 44,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: theme.colors.ink,
@@ -943,12 +992,12 @@ const styles = StyleSheet.create({
     color: theme.colors.bronze,
   },
   badgeEmpty: {
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
+    backgroundColor: theme.colors.surfaceMuted,
+    borderWidth: 1,
     borderColor: theme.colors.bronzeLine,
   },
   badgeTextEmpty: {
-    color: theme.colors.textSubtle,
+    color: theme.colors.bronzeDeep,
   },
   university: {
     marginTop: 1,
@@ -1056,10 +1105,10 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     paddingHorizontal: 18,
     borderRadius: theme.radii.lg,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
+    borderWidth: 1,
     borderColor: theme.colors.bronzeLine,
-    backgroundColor: 'rgba(255, 255, 255, 0.55)',
+    backgroundColor: theme.colors.surface,
+    minHeight: 102,
   },
   emptyCardPressed: {
     backgroundColor: theme.colors.bronzeTint,
@@ -1070,14 +1119,15 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
   },
   emptyCaption: {
-    marginTop: 2,
+    marginTop: 5,
     fontSize: 12,
-    color: theme.colors.textSubtle,
+    lineHeight: 18,
+    color: theme.colors.textMuted,
   },
   addCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 40,
+    height: 40,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: theme.colors.bronzeTint,

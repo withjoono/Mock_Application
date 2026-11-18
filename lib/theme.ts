@@ -12,12 +12,12 @@
 
 const palette = {
   // 어두운 면
-  ink: '#17130F',
-  inkRaised: '#221C16',
+  ink: '#242725',
+  inkRaised: '#303530',
   inkLine: 'rgba(245, 239, 230, 0.10)',
   ivory: '#F5EFE6',
   ivoryMuted: 'rgba(245, 239, 230, 0.64)',
-  ivorySubtle: 'rgba(245, 239, 230, 0.40)',
+  ivorySubtle: 'rgba(245, 239, 230, 0.65)',
 
   // 브론즈
   bronze: '#B8946A', // 어두운 면 위의 강조
@@ -26,12 +26,12 @@ const palette = {
   bronzeLine: '#E3D5C2',
 
   // 밝은 면
-  paper: '#F3F2EF',
+  paper: '#F8F6F2',
   surface: '#FFFFFF',
   line: '#E7E3DD',
   text: '#1B1712',
   textMuted: '#6E655B',
-  textSubtle: '#A1988D',
+  textSubtle: '#797269',
 
   // 상태
   positive: '#2F7A57',
