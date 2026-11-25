@@ -9,6 +9,7 @@ export {
   authClient,
   hubPublicClient,
   hubAuthClient,
+  jungsiAuthClient,
   springPublicClient,
   springAuthClient,
   setLogoutHandler,

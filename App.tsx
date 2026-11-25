@@ -3,6 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from './lib/contexts/AuthContext';
+import { SunungScoreProvider } from './lib/contexts/SunungScoreContext';
 import MainScreen from './screens/MainScreen';
 import StandardScoreInputScreen from './screens/StandardScoreInputScreen';
 import CollegeSelectScreen from './screens/CollegeSelectScreen';
@@ -13,6 +14,7 @@ import SupportStrategyScreen from './screens/SupportStrategyScreen';
 import MockApplyScreen from './screens/MockApplyScreen';
 import ScoreAnalysisScreen from './screens/ScoreAnalysisScreen';
 import SeasonApplyScreen from './screens/SeasonApplyScreen';
+import SunungRawInputScreen from './screens/SunungRawInputScreen';
 import { LoginScreen, RegisterScreen } from './screens/AuthScreen';
 
 const Stack = createNativeStackNavigator();
@@ -36,6 +38,7 @@ function RootStack() {
       <Stack.Screen name="MockApply" component={MockApplyScreen} />
       <Stack.Screen name="ScoreAnalysis" component={ScoreAnalysisScreen} />
       <Stack.Screen name="SeasonApply" component={SeasonApplyScreen} />
+      <Stack.Screen name="SunungRawInput" component={SunungRawInputScreen} />
     </Stack.Navigator>
   );
 }
@@ -43,11 +46,13 @@ function RootStack() {
 export default function App() {
   return (
     <AuthProvider>
-      <SafeAreaProvider style={styles.container}>
-        <NavigationContainer>
-          <RootStack />
-        </NavigationContainer>
-      </SafeAreaProvider>
+      <SunungScoreProvider>
+        <SafeAreaProvider style={styles.container}>
+          <NavigationContainer>
+            <RootStack />
+          </NavigationContainer>
+        </SafeAreaProvider>
+      </SunungScoreProvider>
     </AuthProvider>
   );
 }

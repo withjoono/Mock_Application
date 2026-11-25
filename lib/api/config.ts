@@ -11,18 +11,21 @@ const ENV = {
     apiUrlNest: 'http://localhost:3001',
     apiUrlSpring: 'http://localhost:8080',
     apiUrlHub: 'http://localhost:4000', // Hub-Backend (SSO·모의지원 ma_*)
+    apiUrlJungsi: 'http://localhost:4002', // T정시(Jungsi) 백엔드 — 수능 원점수 입력·환산점수 계산
   },
   staging: {
     hubWebsiteUrl: 'https://www.tskool.kr',
     apiUrlNest: 'https://staging-api.example.com',
     apiUrlSpring: 'https://staging-spring.example.com',
     apiUrlHub: 'https://ts-back-nest-479305.du.r.appspot.com',
+    apiUrlJungsi: 'https://jungsi-backend-dot-ts-back-nest-479305.du.r.appspot.com',
   },
   production: {
     hubWebsiteUrl: 'https://www.tskool.kr',
     apiUrlNest: 'https://api.example.com',
     apiUrlSpring: 'https://spring.example.com',
     apiUrlHub: 'https://ts-back-nest-479305.du.r.appspot.com',
+    apiUrlJungsi: 'https://jungsi-backend-dot-ts-back-nest-479305.du.r.appspot.com',
   },
 };
 

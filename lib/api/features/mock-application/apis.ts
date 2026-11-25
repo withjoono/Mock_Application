@@ -16,6 +16,7 @@ import {
   MaStatsTargetType,
   ISusiSearchResult,
   IJungsiSearchResult,
+  IMyJungsiScore,
   GunType,
 } from './interfaces';
 
@@ -114,6 +115,21 @@ export const searchGuestJungsiTargetsAPI = async (
   const response = await hubPublicClient.get<IApiResponse<IJungsiSearchResult[]>>(
     '/mock-application/guest/search/jungsi',
     { params: gunType ? { keyword, seasonId, gunType } : { keyword, seasonId } },
+  );
+  return response.data.data;
+};
+
+/**
+ * 내 수능 성적으로 계산된 이 모집단위의 환산점수·컷·위험도 (정시 시즌 전용)
+ * 값은 T정시가 계산해 둔 것을 Hub 가 읽어 준다. 계산이 필요하면 status 로 알려 준다.
+ */
+export const fetchMyJungsiScoreAPI = async (
+  seasonId: number,
+  regularAdmissionId: number,
+): Promise<IMyJungsiScore> => {
+  const response = await hubAuthClient.get<IApiResponse<IMyJungsiScore>>(
+    '/mock-application/jungsi/my-score',
+    { params: { seasonId, regularAdmissionId } },
   );
   return response.data.data;
 };

@@ -72,6 +72,21 @@ export const hubAuthClient = axios.create({
 });
 
 /**
+ * T정시(Jungsi) 백엔드 Client (인증 필요) — 수능 원점수(가채점) 입력·환산점수 계산
+ *
+ * Hub 가 발급한 **같은 액세스 토큰**을 쓴다(Hub·위성앱 백엔드가 JWT 시크릿을 공유한다).
+ * T정시 API 는 요청 키를 바꾸지 않고 받는다(본문은 snake_case, 쿼리는 camelCase 를 그대로) →
+ * 이 클라이언트는 **요청을 변환하지 않고**, 응답만 camelCase 로 바꾼다.
+ */
+export const jungsiAuthClient = axios.create({
+  baseURL: config.apiUrlJungsi,
+  timeout: config.timeout,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+});
+
+/**
  * Spring Public API Client (인증 불필요) - Spring 백엔드
  */
 export const springPublicClient = axios.create({
@@ -187,6 +202,20 @@ const refreshAccessToken = async (): Promise<string | null> => {
 };
 
 /**
+ * 토큰 갱신은 한 번에 하나만 — Hub 와 T정시 요청이 동시에 401 을 받아도 리프레시 토큰을 한 번만 쓴다.
+ * (각자 갱신하면 회전된 리프레시 토큰이 서로를 무효화해 멀쩡한 세션이 로그아웃될 수 있다.)
+ */
+let refreshInFlight: Promise<string | null> | null = null;
+const refreshAccessTokenOnce = (): Promise<string | null> => {
+  if (!refreshInFlight) {
+    refreshInFlight = refreshAccessToken().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+};
+
+/**
  * 로그아웃 처리
  */
 const handleLogout = async () => {
@@ -215,11 +244,13 @@ const authResponseErrorInterceptor = async (error: AxiosError) => {
     if (errorCode === ERROR_CODES.TOKEN_EXPIRED && !originalRequest._retry) {
       originalRequest._retry = true;
 
-      const newAccessToken = await refreshAccessToken();
+      const newAccessToken = await refreshAccessTokenOnce();
       if (newAccessToken) {
-        // 새 토큰으로 원래 요청 재시도
+        // 새 토큰으로 원래 요청 재시도.
+        // 재시도는 인터셉터가 없는 axios 로 나가므로 응답 키 변환을 여기서 해 준다
+        // (빼먹으면 토큰 갱신 직후의 응답만 snake_case 로 와서 화면이 값을 읽지 못한다).
         originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
-        return axios.request(originalRequest);
+        return axios.request(originalRequest).then(responseCaseInterceptor);
       } else {
         // 갱신 실패 → 로그아웃
         await handleLogout();
@@ -243,6 +274,40 @@ const authResponseErrorInterceptor = async (error: AxiosError) => {
   return Promise.reject(error);
 };
 
+/**
+ * T정시 Request 인터셉터 — 토큰만 붙인다 (키 변환 없음)
+ */
+const jungsiRequestInterceptor = (config: InternalAxiosRequestConfig): InternalAxiosRequestConfig => {
+  const accessToken = getCachedAccessToken();
+  if (accessToken) {
+    config.headers.Authorization = `Bearer ${accessToken}`;
+  }
+  return config;
+};
+
+/**
+ * T정시 에러 Response 인터셉터
+ * T정시 백엔드는 만료·무효 토큰을 구분하지 않고 401 만 준다 → 토큰을 한 번 갱신해 다시 보낸다.
+ * 그래도 실패하면 그대로 돌려준다. 강제 로그아웃은 하지 않는다(세션 판정은 Hub 클라이언트의 몫).
+ */
+const jungsiResponseErrorInterceptor = async (error: AxiosError) => {
+  const originalRequest = error.config as any;
+
+  if (error.response?.data && typeof error.response.data === 'object') {
+    error.response.data = camelizeKeys(error.response.data);
+  }
+
+  if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
+    originalRequest._retry = true;
+    const newAccessToken = await refreshAccessTokenOnce();
+    if (newAccessToken) {
+      return jungsiAuthClient.request(originalRequest);
+    }
+  }
+
+  return Promise.reject(error);
+};
+
 // Public Client 인터셉터 설정
 publicClient.interceptors.request.use(requestCaseInterceptor, (error) => Promise.reject(error));
 publicClient.interceptors.response.use(responseCaseInterceptor, responseCaseErrorInterceptor);
@@ -258,6 +323,10 @@ hubPublicClient.interceptors.response.use(responseCaseInterceptor, responseCaseE
 // Hub Auth Client 인터셉터 설정
 hubAuthClient.interceptors.request.use(authRequestInterceptor, (error) => Promise.reject(error));
 hubAuthClient.interceptors.response.use(responseCaseInterceptor, authResponseErrorInterceptor);
+
+// T정시 Auth Client 인터셉터 설정
+jungsiAuthClient.interceptors.request.use(jungsiRequestInterceptor, (error) => Promise.reject(error));
+jungsiAuthClient.interceptors.response.use(responseCaseInterceptor, jungsiResponseErrorInterceptor);
 
 // Spring Public Client 인터셉터 설정
 springPublicClient.interceptors.request.use(requestCaseInterceptor, (error) => Promise.reject(error));

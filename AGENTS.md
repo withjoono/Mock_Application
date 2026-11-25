@@ -29,7 +29,9 @@
 다만 모바일이라 브라우저 리다이렉트 SSO 가 아니라 **Hub 백엔드로 이메일/비밀번호를 직접 보내는 방식**이다
 (`POST /auth/login/email`). 계정과 JWT 의 주인은 여전히 Hub 다.
 
-DB는 Cloud SQL `geobukschool_prod` 를 **스키마 격리로 공유**하지만, 이 앱은 **DB에 직접 접속하지 않는다** — 전부 Hub API 경유다.
+DB는 Cloud SQL `geobukschool_prod` 를 **스키마 격리로 공유**하지만, 이 앱은 **DB에 직접 접속하지 않는다** — Hub API 경유다.
+단 하나의 예외: **수능 원점수(가채점) 입력과 환산점수 계산은 T정시(Jungsi) 백엔드 API 를 그대로 부른다**
+(`docs/context/sunung-raw-input.md`). T정시 코드를 이 리포에서 고치지 않는다.
 
 ## 🚨 생태계 공통 규칙 (읽지 않고 작업 금지)
 
@@ -108,7 +110,7 @@ DB를 수정하는 모든 스크립트는 **인자 없이 실행하면 DRY-RUN**
 
 ### 1. 백엔드 작업은 Hub 리포에서 한다
 
-`lib/api/features/mock-application/apis.ts` 의 함수 10개가 Hub 컨트롤러 10개 라우트와 **1:1** 이다.
+`lib/api/features/mock-application/apis.ts` 의 함수가 Hub 컨트롤러 라우트와 **1:1** 이다.
 
 | 클라이언트 함수 | Hub 라우트 |
 |---|---|
@@ -121,6 +123,7 @@ DB를 수정하는 모든 스크립트는 **인자 없이 실행하면 DRY-RUN**
 | `searchSusiTargetsAPI` | `GET /mock-application/search/susi?keyword=` |
 | `searchJungsiTargetsAPI` | `GET /mock-application/search/jungsi?keyword=&seasonId=&gunType=` |
 | `fetchStatsAPI` | `GET /mock-application/stats?seasonId=&targetType=&targetId=` |
+| `fetchMyJungsiScoreAPI` | `GET /mock-application/jungsi/my-score?seasonId=&regularAdmissionId=` (T정시가 계산한 내 환산점수 — 읽기 전용) |
 
 - 필드를 추가하거나 응답을 바꾸려면 **Hub 를 먼저 고쳐 배포**하고, 그다음 여기 `interfaces.ts` 를 맞춘다.
 - `ma_*` 테이블 마이그레이션·시즌 시드는 Hub 의 `.github/workflows/deploy-backend.yml` 이
@@ -130,19 +133,23 @@ DB를 수정하는 모든 스크립트는 **인자 없이 실행하면 DRY-RUN**
   즉 **이 앱의 데이터는 그 사고의 폭발 반경 안**이다. Hub 스키마 변경은 반드시 `prisma migrate deploy` 로.
 - DB 를 직접 볼 일이 생기면 접속 직후 공통 규칙 1의 신원 게이트부터 실행한다.
 
-### 2. 세 개의 API 베이스 중 prod 에서 유효한 것은 Hub 것뿐이다
+### 2. API 베이스 넷 중 prod 에서 유효한 것은 Hub 와 T정시 둘이다
 
-`lib/api/config.ts` 는 환경별로 세 베이스를 갖는다.
+`lib/api/config.ts` 는 환경별로 네 베이스를 갖는다.
 
 | axios 클라이언트 | 베이스 | development | production |
 |---|---|---|---|
 | `hubPublicClient` / `hubAuthClient` | `apiUrlHub` | `http://localhost:4000` | `https://ts-back-nest-479305.du.r.appspot.com` ✅ |
+| `jungsiAuthClient` | `apiUrlJungsi` | `http://localhost:4002` | `https://jungsi-backend-dot-ts-back-nest-479305.du.r.appspot.com` ✅ (2026-11-25) |
 | `publicClient` / `authClient` | `apiUrlNest` | `http://localhost:3001` | **`https://api.example.com`** ❌ 플레이스홀더 |
 | spring 클라이언트 | `apiUrlSpring` | `http://localhost:8080` | **`https://spring.example.com`** ❌ 플레이스홀더 |
 
-- 모의지원 본 기능과 인증은 **전부 Hub 클라이언트**를 쓰므로 영향이 없다.
-- 그러나 `lib/api/features/jungsi/apis.ts`(`/jungsi/calculate`, `/jungsi/scores`, `/jungsi/universities` …)는
-  `authClient` 를 쓴다 → **prod 빌드에서는 존재하지 않는 도메인을 부른다. 동작하지 않는다.**
+- 모의지원 본 기능과 인증은 **전부 Hub 클라이언트**를 쓴다.
+- 수능 원점수 입력·환산점수 계산은 **`jungsiAuthClient` + `lib/api/features/sunung/`** 가 T정시 백엔드를 부른다.
+  Hub 토큰을 그대로 쓰고, **요청 키를 변환하지 않는다**(T정시는 본문 snake_case·쿼리 camelCase 를 그대로 받는다).
+  T정시 백엔드는 만료·무효를 구분하지 않고 401 만 주므로 이 클라이언트는 한 번 갱신해 재시도하고, 강제 로그아웃은 하지 않는다.
+- `lib/api/features/jungsi/apis.ts`(`/jungsi/calculate/raw`, `/jungsi/universities` …)는 **실제 T정시 API 와 경로가 다른 옛 코드**다.
+  `authClient`(= `apiUrlNest` 플레이스홀더)를 쓰므로 prod 에서 동작하지 않는다. 새 기능에 쓰지 말 것 — T정시 연동은 `features/sunung` 이다.
 - 현재 `useJungsi` 훅은 `lib/hooks/index.ts` 에서 export 만 되고 **화면 어디서도 호출되지 않는다**(실측 확인).
   정시 환산 기능을 살리려면 **먼저 `apiUrlNest`/`apiUrlSpring` 의 실제 주소를 정하는 것**이 선행 작업이다.
 - dev 의 `apiUrlNest: http://localhost:3001` 도 의심스럽다 — 전역 포트 레지스트리에서 **3001 은 Susi 프런트**다.
@@ -252,6 +259,7 @@ MANUAL tmoji         Expo 앱 — assets/ 아이콘 별도 처리
 | `auth-and-api-clients.md` | 로그인·토큰·axios 클라이언트·환경별 API 베이스 작업 |
 | `release-and-store.md` | EAS 빌드·스토어 제출·브랜드 자산·git 리포 상태 |
 | `project-memory-decisions.md` | 가격·범위 경계·humps/refresh 예외·데이터 위치·사고 교훈 (claude.ai 프로젝트 기억에서 이관) |
+| `sunung-raw-input.md` | 수능 원점수(가채점) 입력·환산점수 자동 채움 — **T정시 API 를 그대로 쓴다**, 계산을 맡기는 시점, 남은 일 |
 
 > 리포 자체 문서: `docs/ma-db-schema-design.md`(설계안 + 구현 변경 노트), `docs/release-checklist.md`(출시 체크리스트).
 

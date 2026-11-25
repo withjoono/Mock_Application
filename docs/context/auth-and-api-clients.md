@@ -49,7 +49,7 @@ const isSecureStoreAvailable = Platform.OS !== 'web';
 - 구버전 AsyncStorage 토큰 → SecureStore **1회 마이그레이션** 로직이 있다(SecureStore 가 비어 있을 때만 이전).
 - **토큰 저장을 AsyncStorage 로 되돌리지 말 것.** 스토어 심사·보안 리스크다.
 
-## 3. axios 클라이언트 4종
+## 3. axios 클라이언트
 
 `lib/api/instances.ts`
 
@@ -59,6 +59,7 @@ const isSecureStoreAvailable = Platform.OS !== 'web';
 | `authClient` | `config.apiUrlNest` | Bearer |
 | `hubPublicClient` | `config.apiUrlHub` | 없음 |
 | `hubAuthClient` | `config.apiUrlHub` | Bearer |
+| `jungsiAuthClient` | `config.apiUrlJungsi` | Bearer (**Hub 토큰 그대로**) — T정시 백엔드: 수능 원점수 입력·환산점수 계산 |
 | (spring 계열) | `config.apiUrlSpring` | — |
 
 공통 동작:
@@ -66,15 +67,23 @@ const isSecureStoreAvailable = Platform.OS !== 'web';
 - 요청/응답 키를 `humps` 로 snake_case ↔ camelCase 변환.
 - 401 → refresh 시도 → 재시도. 실패 시 토큰 정리 + 주입된 `onLogout` 콜백 호출(`setLogoutHandler`).
 - 타임아웃 30초, `retryCount: 3`, `retryDelay: 1000` (`config.ts`).
+- 토큰 갱신은 **한 번에 하나만** 돈다(`refreshAccessTokenOnce`). Hub 와 T정시 요청이 동시에 401 을 받아도
+  리프레시 토큰을 한 번만 쓴다 — 각자 갱신하면 회전된 토큰이 서로를 무효화해 멀쩡한 세션이 로그아웃될 수 있다.
+
+`jungsiAuthClient` 만 다르다:
+
+- **요청을 변환하지 않는다.** T정시는 본문 snake_case, 쿼리 camelCase(`examPeriod`)를 그대로 받는다. 응답만 camelCase 로 바꾼다.
+- T정시 백엔드는 만료·무효 토큰을 구분하지 않고 401 만 준다 → 한 번 갱신해 재시도하고, 그래도 실패하면 **로그아웃시키지 않고** 실패만 돌려준다.
 - 에러 코드 매핑은 `lib/api/error-codes.ts`.
 
-## 4. ⚠️ 환경별 API 베이스 — prod 에서 유효한 것은 Hub 것뿐
+## 4. ⚠️ 환경별 API 베이스 — prod 에서 유효한 것은 Hub 와 T정시 둘
 
 `lib/api/config.ts`
 
 | 키 | development | staging | production |
 |---|---|---|---|
 | `apiUrlHub` | `http://localhost:4000` | `https://ts-back-nest-479305.du.r.appspot.com` | `https://ts-back-nest-479305.du.r.appspot.com` ✅ |
+| `apiUrlJungsi` | `http://localhost:4002` | `https://jungsi-backend-dot-ts-back-nest-479305.du.r.appspot.com` | `https://jungsi-backend-dot-ts-back-nest-479305.du.r.appspot.com` ✅ |
 | `apiUrlNest` | `http://localhost:3001` ❓ | `https://staging-api.example.com` ❌ | `https://api.example.com` ❌ |
 | `apiUrlSpring` | `http://localhost:8080` ❓ | `https://staging-spring.example.com` ❌ | `https://spring.example.com` ❌ |
 
@@ -86,8 +95,9 @@ const isSecureStoreAvailable = Platform.OS !== 'web';
   → **prod 빌드에서는 존재하지 않는 도메인을 부르므로 동작하지 않는다.**
 - 다행히 `useJungsi` 훅(`lib/hooks/useJungsi.ts`)은 `lib/hooks/index.ts` 에서 export 만 되고
   **화면 어디에서도 호출되지 않는다**(2026-09-03 실측). 그래서 현재 사용자에게 드러나는 문제는 없다.
-- 정시 환산 기능을 살리려면 **먼저 `apiUrlNest`/`apiUrlSpring` 의 실제 주소를 정하는 것**이 선행 작업이다.
-  Jungsi 백엔드는 App Engine `jungsi-backend` 이므로 그쪽 주소가 후보다 — **확인 필요.**
+- **2026-11-25 해결:** T정시 백엔드 주소는 `apiUrlJungsi` 로 따로 두었고(운영 주소의 `/swagger-json` 응답으로 확인),
+  실제 연동은 `lib/api/features/sunung/` 가 한다. `apiUrlNest`·`features/jungsi` 는 **쓰지 않는 옛 코드**로 남아 있다
+  (경로가 실제 T정시 API 와 다르다 — `/jungsi/calculate/raw`, `/jungsi/universities` 등은 없다).
 - dev 의 `apiUrlNest: http://localhost:3001` 도 의심스럽다. 전역 포트 레지스트리에서 **3001 은 Susi 프런트**다.
   Jungsi 백엔드 dev 포트는 4002 다. **확인 필요.**
 

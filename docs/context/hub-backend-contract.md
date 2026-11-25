@@ -38,12 +38,36 @@ Hub 컨트롤러는 `@Controller('mock-application')` 이고 전역 `JwtAuthGuar
 | `searchSusiTargetsAPI(keyword)` | `GET /mock-application/search/susi?keyword=` |
 | `searchJungsiTargetsAPI(keyword, seasonId, gunType?)` | `GET /mock-application/search/jungsi?keyword=&seasonId=&gunType=` |
 | `fetchStatsAPI(seasonId, targetType, targetId)` | `GET /mock-application/stats?seasonId=&targetType=&targetId=` |
+| `fetchMyJungsiScoreAPI(seasonId, regularAdmissionId)` | `GET /mock-application/jungsi/my-score?seasonId=&regularAdmissionId=` |
 | `fetchSeasonsAPI(false)` | `GET /mock-application/guest/seasons` |
 | `searchGuestSusiTargetsAPI(keyword)` | `GET /mock-application/guest/search/susi?keyword=` |
 | `searchGuestJungsiTargetsAPI(keyword, seasonId, gunType?)` | `GET /mock-application/guest/search/jungsi?keyword=&seasonId=&gunType=` |
 | `fetchGuestPreviewAPI(seasonId, targetType, targetId, score)` | `GET /mock-application/guest/preview?seasonId=&targetType=&targetId=&score=` |
 
 응답은 Hub 의 `SuccessResponseInterceptor` 로 `{ success, data }` 래핑되므로 클라이언트가 `response.data.data` 를 꺼낸다.
+
+### `jungsi/my-score` — 내 T정시 환산점수 (2026-11-25)
+
+정시 시즌에서 고른 모집단위의 **내 환산점수·50%/70%컷·위험도**를 돌려준다. Hub 는 **읽기만** 한다 —
+T정시가 계산해 `jungsi.js_member_jungsi_recruitment_scores` 에 저장한 값을 raw 쿼리로 읽는다
+(성적은 `jungsi.js_member_jungsi_input_scores`, `exam_period='수능'`). 앱의 흐름은 `sunung-raw-input.md`.
+
+| `status` | 뜻 | 앱이 할 일 |
+|---|---|---|
+| `READY` | 환산점수를 쓸 수 있다 | 점수 칸에 채운다 |
+| `NO_SCORE` | T정시에 수능 성적이 없다 | 원점수 입력으로 안내 |
+| `NOT_CALCULATED` | 성적은 있는데 환산점수가 없다 | T정시 `POST /jungsi/calculate` 후 다시 조회 |
+| `STALE` | 성적을 고친 뒤 다시 계산하지 않았다(옛 점수는 주지 않는다) | 위와 같음 |
+| `NOT_COMPUTABLE` | 이 성적으로는 계산되지 않는 모집단위(`failureReason`) | 직접 입력 |
+
+컷(`minCut`=50%컷, `maxCut`=70%컷)은 어떤 상태에서도 함께 온다. 정시 시즌이 아니면 400.
+
+### 숫자 칸은 숫자로 온다 (2026-11-25 수정)
+
+Hub 전역 `ClassSerializerInterceptor` 가 Prisma `Decimal` 을 `{ s, e, d }` 객체로 풀어 버린다.
+그래서 예전에는 검색의 `min_cut`·`max_cut`, 내 지원의 `convertedScore`·`myGrade`·컷이 **깨진 객체**로 나갔다
+(앱 화면에서 '미입력'으로 보임). 지금은 모의지원 모듈이 숫자로 바꿔 준다 — raw 쿼리는 `::float8`, Prisma 행은 `plainDecimals()`.
+**이 모듈에서 Decimal 칸을 새로 돌려줄 때 같은 처리를 빼먹지 말 것.**
 비회원 `preview`는 입력 점수를 현재 분포에 대입해 예상 순위만 반환하며 `ma_*_application`에 아무 것도 저장하지 않는다.
 
 ## 3. `ma_*` 테이블 — `hub` 스키마에 있다

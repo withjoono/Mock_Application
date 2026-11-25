@@ -39,9 +39,9 @@ export interface IMaSusiApplication {
   admissionName: string | null;
   status: string;
   scoreSnapshot: Record<string, any> | null;
-  myGrade: string | null;
-  grade50Cut: string | null;
-  grade70Cut: string | null;
+  myGrade: number | string | null;
+  grade50Cut: number | string | null;
+  grade70Cut: number | string | null;
   riskLevel: number | null;
   predictedSuccess: boolean | null;
   submittedAt: string | null;
@@ -63,12 +63,15 @@ export interface IMaJungsiApplication {
   admissionName: string | null;
   status: string;
   scoreSnapshot: Record<string, any> | null;
-  convertedScore: string | null;
+  /** 숫자 칸은 서버가 숫자로 준다 (예전 서버는 문자열일 수 있어 화면에서 toNumber 로 읽는다) */
+  convertedScore: number | string | null;
   standardScoreSum: number | null;
-  cumulativePercentile: string | null;
+  cumulativePercentile: number | string | null;
   riskScore: number | null;
-  minCut: string | null;
-  maxCut: string | null;
+  /** 50%컷 */
+  minCut: number | string | null;
+  /** 70%컷 */
+  maxCut: number | string | null;
   predictedSuccess: boolean | null;
   submittedAt: string | null;
   createdAt: string;
@@ -168,6 +171,43 @@ export interface IJungsiSearchResult {
   admissionName: string;
   gunType: GunType;
   recruitmentNumber: number | null;
-  minCut: string | null;
-  maxCut: string | null;
+  /** 50%컷 (지난 입결을 올해 척도로 옮긴 값) */
+  minCut: number | null;
+  /** 70%컷 */
+  maxCut: number | null;
+}
+
+/**
+ * GET /mock-application/jungsi/my-score 의 status
+ * READY          환산점수를 쓸 수 있다
+ * NO_SCORE       T정시에 수능 성적이 없다 → 원점수 입력으로 안내
+ * NOT_CALCULATED 성적은 있는데 환산점수가 아직 없다 → T정시 계산을 부른 뒤 다시 조회
+ * STALE          성적을 고친 뒤 다시 계산하지 않았다 → 위와 같음
+ * NOT_COMPUTABLE 이 모집단위는 이 성적으로 계산되지 않는다 → 직접 입력
+ */
+export type MyJungsiScoreStatus =
+  | 'READY'
+  | 'NO_SCORE'
+  | 'NOT_CALCULATED'
+  | 'STALE'
+  | 'NOT_COMPUTABLE';
+
+/** 내 수능 성적으로 계산된 모집단위별 환산점수 (T정시 계산 결과, 읽기 전용) */
+export interface IMyJungsiScore {
+  regularAdmissionId: number;
+  dataYear: number;
+  status: MyJungsiScoreStatus;
+  convertedScore: number | null;
+  standardScoreSum: number | null;
+  cumulativePercentile: number | null;
+  /** -5 ~ +5 */
+  riskScore: number | null;
+  failureReason: string | null;
+  calculatedAt: string | null;
+  /** 50%컷 */
+  minCut: number | null;
+  /** 70%컷 */
+  maxCut: number | null;
+  /** 환산 총점(만점) */
+  totalScore: number | null;
 }

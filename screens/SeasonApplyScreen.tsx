@@ -22,8 +22,11 @@ import AuthButton from '../components/AuthButton';
 import BottomSheet from '../components/BottomSheet';
 import Field from '../components/Field';
 import ApplyStatsPanel from '../components/ApplyStatsPanel';
+import CutSummary from '../components/CutSummary';
+import SunungScoreCard from '../components/SunungScoreCard';
 import { useMockApplication } from '../lib/hooks/useMockApplication';
 import { useAuthContext } from '../lib/contexts/AuthContext';
+import { useSunungScore } from '../lib/contexts/SunungScoreContext';
 import {
   GunType,
   IMaSusiApplication,
@@ -33,6 +36,8 @@ import {
   MaSeasonType,
   ISusiSearchResult,
   IJungsiSearchResult,
+  IMyJungsiScore,
+  fetchMyJungsiScoreAPI,
   searchSusiTargetsAPI,
   searchJungsiTargetsAPI,
   searchGuestSusiTargetsAPI,
@@ -40,6 +45,7 @@ import {
   fetchGuestPreviewAPI,
 } from '../lib/api/features/mock-application';
 import { SEASON_LABELS } from '../lib/season-labels';
+import { formatConvertedScore } from '../lib/sunung';
 
 const GUN_TYPES: GunType[] = ['가', '나', '다'];
 const SUSI_SLOTS = [1, 2, 3, 4, 5, 6];
@@ -59,7 +65,22 @@ interface GuestPreview {
   stats: IMaStats;
   slotNo?: number;
   gunType?: GunType;
+  /** 사용자가 점수를 직접 입력했는가 (false = 내 수능 성적으로 자동 계산된 환산점수) */
+  manual: boolean;
+  /** 정시: 50%컷 · 70%컷 · 위험도 (있을 때만) */
+  minCut?: number | null;
+  maxCut?: number | null;
+  risk?: number | null;
 }
+
+/** 선택한 모집단위의 내 환산점수 조회 상태 (정시 시즌 · 로그인 회원) */
+type AutoScoreState =
+  | { phase: 'idle' }
+  | { phase: 'loading' }
+  | { phase: 'done'; score: IMyJungsiScore }
+  | { phase: 'failed' };
+
+const AUTO_IDLE: AutoScoreState = { phase: 'idle' };
 
 /** 빈 슬롯 지원 입력 폼 상태 (검색 → 선택 → 제출) */
 interface ApplyFormState {
@@ -71,6 +92,8 @@ interface ApplyFormState {
   searching: boolean;
   selected: SearchResult | null;
   score: string; // 수시: 내신 등급 / 정시·모평: 환산점수
+  /** 사용자가 점수 칸을 직접 고쳤는가 — 고쳤으면 자동으로 채운 값으로 덮지 않는다 */
+  scoreTouched: boolean;
 }
 
 const EMPTY_FORM: ApplyFormState = {
@@ -80,6 +103,7 @@ const EMPTY_FORM: ApplyFormState = {
   searching: false,
   selected: null,
   score: '',
+  scoreTouched: false,
 };
 
 const toNumber = (value: string | number | null | undefined) => {
@@ -98,8 +122,11 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
   const seasonLabel = SEASON_LABELS[seasonType] ?? '모의지원';
   const seasonYear = title?.match(/^(\d+)학년도/)?.[1];
   const isSusi = seasonType === 'SUSI';
+  const isJungsi = seasonType === 'JUNGSI';
   const { isAuthenticated } = useAuthContext();
-  const canSubmit = !isAuthenticated || !season || season.isOpen;
+  const { rawInput, ensureCalculated } = useSunungScore();
+  // 접수 기간이 아니면 로그인 회원도 저장 없이 합격예측만 본다 (비회원 체험과 같은 방식)
+  const previewMode = !isAuthenticated || (!!season && !season.isOpen);
 
   const {
     isLoading,
@@ -118,6 +145,7 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
   const [statsLoadingId, setStatsLoadingId] = useState<number | null>(null);
   const [guestPreviews, setGuestPreviews] = useState<Record<string, GuestPreview>>({});
   const [previewing, setPreviewing] = useState(false);
+  const [autoScore, setAutoScore] = useState<AutoScoreState>(AUTO_IDLE);
 
   useEffect(() => {
     setStatsBySlot({});
@@ -135,6 +163,51 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
     (applications as IMaSusiApplication[]).find((a) => a.slotNo === slotNo);
   const findJungsiApp = (gunType: GunType) =>
     (applications as IMaJungsiApplication[]).find((a) => a.gunType === gunType);
+
+  // ── 내 환산점수 자동 채움 (정시 · 로그인) ─────────────────
+  // 대학을 고르면 T정시가 내 수능 성적(가채점 원점수 → 예상 성적)으로 계산해 둔 환산점수를 읽어 점수 칸에 채운다.
+  const selectedId = form.selected?.id ?? null;
+  useEffect(() => {
+    if (!form.visible || selectedId == null || !isJungsi || !isAuthenticated) {
+      setAutoScore(AUTO_IDLE);
+      return;
+    }
+    let cancelled = false;
+    setAutoScore({ phase: 'loading' });
+    (async () => {
+      try {
+        let score = await fetchMyJungsiScoreAPI(seasonId, selectedId);
+        // 성적은 있는데 환산점수가 없거나 옛 성적 기준이면, T정시에 계산을 맡긴 뒤 다시 읽는다
+        if (score?.status === 'NOT_CALCULATED' || score?.status === 'STALE') {
+          if (await ensureCalculated(true)) score = await fetchMyJungsiScoreAPI(seasonId, selectedId);
+        }
+        if (cancelled) return;
+        // 형식이 맞지 않는 응답(상태가 없거나, READY 인데 점수가 없음)은 조회 실패로 본다
+        if (!score?.status || (score.status === 'READY' && score.convertedScore == null)) {
+          setAutoScore({ phase: 'failed' });
+          return;
+        }
+        setAutoScore({ phase: 'done', score });
+        if (score.status === 'READY' && score.convertedScore != null) {
+          const text = formatConvertedScore(score.convertedScore);
+          setForm((p) =>
+            p.visible && p.selected?.id === selectedId && !p.scoreTouched ? { ...p, score: text } : p,
+          );
+        }
+      } catch {
+        // 조회가 안 되면 예전처럼 직접 입력한다
+        if (!cancelled) setAutoScore({ phase: 'failed' });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [form.visible, selectedId, isJungsi, isAuthenticated, seasonId, ensureCalculated]);
+
+  const auto = autoScore.phase === 'done' ? autoScore.score : null;
+  /** 점수 칸의 값이 자동으로 채운 환산점수 그대로인가 */
+  const usingAuto =
+    !!auto && auto.status === 'READY' && auto.convertedScore != null && !form.scoreTouched;
 
   // ── 모집단위 검색 ──────────────────────────────────────
   const handleSearch = useCallback(async () => {
@@ -187,8 +260,14 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
       return;
     }
     const selected = form.selected;
+    // 자동으로 채운 점수를 그대로 쓰면, 화면에 반올림해 보인 값이 아니라 T정시가 계산한 값 그대로 보낸다
+    const autoUsed = usingAuto ? auto : null;
+    const finalScore = autoUsed?.convertedScore ?? score;
+    const searched = 'gunType' in selected ? selected : null;
+    const minCut = auto?.minCut ?? toNumber(searched?.minCut);
+    const maxCut = auto?.maxCut ?? toNumber(searched?.maxCut);
 
-    if (!isAuthenticated) {
+    if (previewMode) {
       const badge = isSusi ? `${form.slotNo}번` : `${form.gunType}군`;
       const key = isSusi ? `slot-${form.slotNo}` : `gun-${form.gunType}`;
       setPreviewing(true);
@@ -197,17 +276,21 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
           seasonId,
           isSusi ? 'SUSI_RU' : 'JUNGSI_ADM',
           selected.id,
-          score,
+          finalScore,
         );
         setGuestPreviews((prev) => ({
           ...prev,
           [key]: {
             badge,
             selected,
-            score,
+            score: finalScore,
             stats,
             slotNo: form.slotNo,
             gunType: form.gunType,
+            manual: !autoUsed,
+            minCut,
+            maxCut,
+            risk: autoUsed?.riskScore ?? null,
           },
         }));
         setForm(EMPTY_FORM);
@@ -242,7 +325,24 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
         universityName: selected.universityName ?? undefined,
         recruitmentName: selected.recruitmentName,
         admissionName: selected.admissionName || undefined,
-        convertedScore: score,
+        convertedScore: finalScore,
+        // 지원 시점의 성적 근거를 스냅샷으로 남긴다 (자동 계산값이면 표점합·누백·위험도까지)
+        ...(autoUsed
+          ? {
+              standardScoreSum: autoUsed.standardScoreSum ?? undefined,
+              cumulativePercentile: autoUsed.cumulativePercentile ?? undefined,
+              riskScore: autoUsed.riskScore ?? undefined,
+            }
+          : {}),
+        minCut: minCut ?? undefined,
+        maxCut: maxCut ?? undefined,
+        scoreSnapshot: isJungsi
+          ? {
+              source: autoUsed ? 'TJUNGSI' : 'MANUAL',
+              basis: autoUsed ? rawInput?.scoreSource ?? null : null,
+              calculatedAt: autoUsed?.calculatedAt ?? null,
+            }
+          : undefined,
       });
       ok = !!created;
     }
@@ -250,7 +350,11 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
   }, [
     form,
     isSusi,
-    isAuthenticated,
+    isJungsi,
+    previewMode,
+    auto,
+    usingAuto,
+    rawInput?.scoreSource,
     seasonId,
     submitSusiApplication,
     submitJungsiApplication,
@@ -376,7 +480,7 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
                 {myScore != null ? formatScore(myScore) : '미입력'}
               </Text>
             </View>
-            {risk != null && (
+            {isSusi && risk != null && (
               <View>
                 <Text style={styles.figureLabel}>위험도</Text>
                 <Text style={styles.figureValue}>{risk > 0 ? `+${risk}` : risk}</Text>
@@ -402,6 +506,14 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
           </TouchableOpacity>
         </View>
 
+        {!isSusi && (
+          <CutSummary
+            minCut={toNumber((app as IMaJungsiApplication).minCut)}
+            maxCut={toNumber((app as IMaJungsiApplication).maxCut)}
+            risk={risk}
+          />
+        )}
+
         {stats && <ApplyStatsPanel stats={stats} isSusi={isSusi} myScore={myScore} />}
       </View>
     );
@@ -411,9 +523,7 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
   const renderEmptyCard = (badge: string, caption: string, onPress: () => void) => (
     <Pressable
       key={badge}
-      onPress={canSubmit ? onPress : undefined}
-      disabled={!canSubmit}
-      accessibilityState={{ disabled: !canSubmit }}
+      onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${caption}, 대학 선택하기`}
       style={({ pressed }) => [styles.emptyCard, pressed && styles.emptyCardPressed]}
@@ -422,8 +532,8 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
         <Text style={[styles.badgeText, styles.badgeTextEmpty]}>{badge}</Text>
       </View>
       <View style={styles.cardHeadText}>
-        <Text style={styles.emptyTitle}>{canSubmit ? isSusi ? `${badge}번째 대학 선택` : `${badge}군 대학 선택` : `${caption} · 접수 기간 외`}</Text>
-        <Text style={styles.emptyCaption}>{canSubmit ? '관심 대학을 찾아 가능성을 확인하세요' : '시즌 운영 기간에 지원할 수 있어요'}</Text>
+        <Text style={styles.emptyTitle}>{isSusi ? `${badge}번째 대학 선택` : `${badge}군 대학 선택`}</Text>
+        <Text style={styles.emptyCaption}>{previewMode && isAuthenticated ? '접수 전에도 내 점수로 합격예측을 볼 수 있어요' : '관심 대학을 찾아 가능성을 확인하세요'}</Text>
       </View>
       <View style={styles.addCircle}>
         <Ionicons name="add" size={20} color={theme.colors.bronzeDeep} />
@@ -446,6 +556,8 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
         gunType: preview.gunType,
         selected,
         score: String(score),
+        // 자동 계산값이었다면 다시 열 때도 최신 환산점수로 채운다
+        scoreTouched: preview.manual,
       });
 
     return (
@@ -463,7 +575,7 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
         <View style={styles.cardFoot}>
           <View style={styles.figures}>
             <View>
-              <Text style={styles.figureLabel}>{isSusi ? '입력한 내신' : '입력한 환산점수'}</Text>
+              <Text style={styles.figureLabel}>{isSusi ? '입력한 내신' : preview.manual ? '입력한 환산점수' : '내 환산점수'}</Text>
               <Text style={styles.figureValue}>{formatScore(score)}</Text>
             </View>
           </View>
@@ -477,8 +589,76 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
           </TouchableOpacity>
         </View>
 
+        {!isSusi && <CutSummary minCut={preview.minCut} maxCut={preview.maxCut} risk={preview.risk} />}
+
         <ApplyStatsPanel stats={stats} isSusi={isSusi} myScore={score} preview />
         <Text style={styles.previewNotice}>체험 결과는 서버에 저장되지 않습니다.</Text>
+      </View>
+    );
+  };
+
+  // ── 점수 칸 위 안내: 내 환산점수 자동 채움 상태 ─────────────
+  const goRawInput = () => {
+    setForm(EMPTY_FORM);
+    navigation.navigate('SunungRawInput');
+  };
+  const renderAutoScoreNote = () => {
+    if (!isAuthenticated) {
+      return (
+        <Text style={styles.autoText} lineBreakStrategyIOS="hangul-word">
+          로그인하고 수능 원점수를 입력하면 환산점수가 자동으로 채워져요.
+        </Text>
+      );
+    }
+    if (autoScore.phase === 'loading') {
+      return (
+        <View style={styles.autoRow}>
+          <ActivityIndicator size="small" color={theme.colors.bronzeDeep} />
+          <Text style={styles.autoText}>내 환산점수를 불러오는 중이에요</Text>
+        </View>
+      );
+    }
+    if (!auto) return null;
+    const cuts = <CutSummary minCut={auto.minCut} maxCut={auto.maxCut} risk={usingAuto ? auto.riskScore : null} />;
+    if (auto.status === 'READY') {
+      return (
+        <View>
+          <Text style={styles.autoText} lineBreakStrategyIOS="hangul-word">
+            {rawInput?.scoreSource === 'standard' ? '성적표 점수' : '가채점 원점수'}로 계산한 내 환산점수를 채웠어요.
+          </Text>
+          {cuts}
+        </View>
+      );
+    }
+    if (auto.status === 'NO_SCORE') {
+      // 원점수는 저장했지만 예상 등급컷이 아직 반영되지 않은 경우와, 아예 입력 전인 경우
+      const waiting = !!rawInput?.raw;
+      return (
+        <View>
+          <View style={styles.autoBox}>
+            <Text style={[styles.autoText, styles.autoBoxText]} lineBreakStrategyIOS="hangul-word">
+              {waiting
+                ? '원점수는 저장돼 있어요. 예상 등급컷이 반영되면 환산점수가 자동으로 채워집니다.'
+                : '수능 원점수를 입력하면 환산점수가 자동으로 채워져요.'}
+            </Text>
+            {!waiting && (
+              <TouchableOpacity onPress={goRawInput} hitSlop={8} accessibilityRole="button">
+                <Text style={styles.changeText}>원점수 입력</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+          {cuts}
+        </View>
+      );
+    }
+    return (
+      <View>
+        <Text style={styles.autoText} lineBreakStrategyIOS="hangul-word">
+          {auto.status === 'NOT_COMPUTABLE'
+            ? `이 모집단위는 내 성적으로 환산점수가 계산되지 않아요${auto.failureReason ? ` (${auto.failureReason})` : ''}. 직접 입력할 수 있어요.`
+            : '환산점수를 아직 계산하지 못했어요. 잠시 후 다시 시도하거나 직접 입력해 주세요.'}
+        </Text>
+        {cuts}
       </View>
     );
   };
@@ -502,7 +682,7 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
         app: isAuthenticated ? findJungsiApp(gunType) : undefined,
       }));
   const isSlotFilled = (item: (typeof slotItems)[number]) =>
-    isAuthenticated ? !!item.app : !!guestPreviews[item.key];
+    !!item.app || (previewMode && !!guestPreviews[item.key]);
   const filledCount = slotItems.filter(isSlotFilled).length;
   const showSlots = !isAuthenticated || !!myApplications;
 
@@ -550,7 +730,7 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
               </Text>
             </View>
             <View style={styles.heroAside}>
-              <View style={styles.heroTrialChip}><View style={styles.liveDot} /><Text style={styles.heroTrialText}>{!isAuthenticated ? '로그인 없이 체험' : season && !season.isOpen ? '접수 기간 외' : '모의지원'}</Text></View>
+              <View style={styles.heroTrialChip}><View style={styles.liveDot} /><Text style={styles.heroTrialText}>{!isAuthenticated ? '로그인 없이 체험' : previewMode ? '접수 전 · 예측 체험' : '모의지원'}</Text></View>
               <Text style={styles.heroRule}>{isSusi ? '6개 지원 기회,\n나에게 맞는 대학을 찾아보세요.' : '가·나·다군에 한 곳씩,\n지원 전략을 완성하세요.'}</Text>
             </View>
           </View>
@@ -566,6 +746,12 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
         </View>
 
         <View style={styles.content}>
+          {isJungsi && (
+            <SunungScoreCard
+              onPressInput={() => navigation.navigate('SunungRawInput')}
+              onPressLogin={() => navigation.navigate('Login')}
+            />
+          )}
           {!isAuthenticated && (
             <View style={styles.guestBanner}>
               <Ionicons name="eye-outline" size={18} color={theme.colors.bronzeDeep} />
@@ -583,7 +769,9 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
             <Text style={styles.listCount}>{filledCount}개 선택</Text>
           </View>
           {season && !season.isOpen && isAuthenticated && (
-            <Text style={styles.seasonNotice}>현재 접수 기간이 아닙니다. 기존 지원 현황은 확인할 수 있어요.</Text>
+            <Text style={styles.seasonNotice} lineBreakStrategyIOS="hangul-word">
+              지금은 모의지원 접수 기간이 아니에요. 대학을 고르면 내 점수로 합격예측을 먼저 볼 수 있고, 예측 결과는 저장되지 않습니다.
+            </Text>
           )}
           {error && (
             <TouchableOpacity style={styles.errorBox} onPress={clearError} accessibilityRole="button">
@@ -612,14 +800,10 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
             </View>
           ) : (
             slotItems.map((item) => {
-              if (!isAuthenticated) {
-                const preview = guestPreviews[item.key];
-                return preview
-                  ? renderGuestPreviewCard(preview, item.badge)
-                  : renderEmptyCard(item.badge, item.caption, () => openForm(item.target));
-              }
-              return item.app
-                ? renderFilledCard(item.app, item.badge)
+              if (item.app) return renderFilledCard(item.app, item.badge);
+              const preview = previewMode ? guestPreviews[item.key] : undefined;
+              return preview
+                ? renderGuestPreviewCard(preview, item.badge)
                 : renderEmptyCard(item.badge, item.caption, () => openForm(item.target));
             })
           )}
@@ -641,7 +825,7 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
               ? `${form.gunType}군 지원`
               : seasonLabel
         }
-        subtitle={isAuthenticated ? seasonLabel : `${seasonLabel} 합격예측 체험`}
+        subtitle={previewMode ? `${seasonLabel} 합격예측 체험` : seasonLabel}
       >
         <View style={styles.formSteps}>
           <Text style={[styles.formStep, !form.selected && styles.formStepActive]}>01  대학 선택</Text>
@@ -664,7 +848,7 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
                 </Text>
               </View>
               <TouchableOpacity
-                onPress={() => setForm((p) => ({ ...p, selected: null }))}
+                onPress={() => setForm((p) => ({ ...p, selected: null, score: '', scoreTouched: false }))}
                 hitSlop={8}
                 accessibilityRole="button"
               >
@@ -712,7 +896,7 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
                         index > 0 && styles.resultItemDivider,
                         pressed && styles.resultItemPressed,
                       ]}
-                      onPress={() => setForm((p) => ({ ...p, selected: r }))}
+                      onPress={() => setForm((p) => ({ ...p, selected: r, score: '', scoreTouched: false }))}
                       accessibilityRole="button"
                     >
                       <Text style={styles.resultUniversity} numberOfLines={1}>
@@ -747,21 +931,24 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
         )}
 
         {/* 2. 내 점수 */}
+        {form.selected && isJungsi && renderAutoScoreNote()}
         {form.selected && <Field
           label={isSusi ? '내 내신 등급' : '내 환산점수'}
           placeholder={isSusi ? '1 ~ 9 사이 (예: 2.35)' : '예: 512.4'}
           keyboardType="decimal-pad"
           value={form.score}
-          onChangeText={(v) => setForm((p) => ({ ...p, score: v }))}
-          hint="순위·평균·분포는 지원자가 직접 입력한 점수를 기준으로 계산됩니다."
+          onChangeText={(v) => setForm((p) => ({ ...p, score: v, scoreTouched: true }))}
+          hint={usingAuto
+            ? '내 수능 성적으로 계산한 값이에요. 필요하면 직접 고칠 수 있어요.'
+            : '순위·평균·분포는 지원자가 입력한 점수를 기준으로 계산됩니다.'}
           trailing={<Text style={styles.unitText}>{isSusi ? '등급' : '점'}</Text>}
         />}
 
         <AuthButton
-          label={isAuthenticated ? '모의지원 제출' : '합격예측 보기'}
+          label={previewMode ? '합격예측 보기' : '모의지원 제출'}
           onPress={handleSubmit}
           loading={isLoading || previewing}
-          disabled={!form.selected || !form.score.trim() || !canSubmit}
+          disabled={!form.selected || !form.score.trim() || autoScore.phase === 'loading'}
         />
       </BottomSheet>
     </View>
@@ -792,6 +979,10 @@ const styles = StyleSheet.create({
   formSteps: { flexDirection: 'row', gap: 14, alignItems: 'center', paddingBottom: 8 },
   formStep: { fontSize: 13, fontWeight: '600', color: theme.colors.textMuted },
   formStepActive: { color: theme.colors.bronzeDeep },
+  autoRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  autoText: { fontSize: 13, lineHeight: 20, color: theme.colors.textMuted },
+  autoBox: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: theme.radii.md, borderWidth: 1, borderColor: theme.colors.bronzeLine, backgroundColor: theme.colors.bronzeTint },
+  autoBoxText: { flex: 1, color: theme.colors.text },
 
   container: {
     flex: 1,
