@@ -30,6 +30,7 @@ import {
   IScoreEditStatus,
   ISunungRawInputResponse,
 } from '../api/features/sunung';
+import { fetchMyStanding, MyStanding } from '../api/features/tjungsi';
 
 type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 type CalcStatus = 'idle' | 'running' | 'done' | 'failed';
@@ -45,6 +46,8 @@ interface SunungScoreContextType {
   calcStatus: CalcStatus;
   /** 환산점수 계산에 쓸 성적이 있는가 (가채점 예상 성적이 완성됐거나 성적표 점수가 있다) */
   hasUsableScore: boolean;
+  /** 표점합·내 누백 (T정시 계산). 성적이 없거나 아직 못 불러왔으면 null */
+  standing: MyStanding | null;
   refresh: () => Promise<void>;
   /** 원점수 저장. 실패하면 예외를 그대로 던진다(화면이 서버 문구를 보여준다) */
   save: (body: ISaveSunungRawInput) => Promise<ISunungRawInputResponse>;
@@ -94,6 +97,7 @@ export function SunungScoreProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<LoadStatus>('idle');
   const [error, setError] = useState<string | null>(null);
   const [calcStatus, setCalcStatus] = useState<CalcStatus>('idle');
+  const [standing, setStanding] = useState<MyStanding | null>(null);
 
   // 계정이 바뀌면 이전 계정의 응답이 뒤늦게 와도 버린다
   const sessionRef = useRef(0);
@@ -168,6 +172,20 @@ export function SunungScoreProvider({ children }: { children: ReactNode }) {
     [ensureCalculated],
   );
 
+  /** 표점합·누백 — 가·나·다군 그래프의 '내 위치' 선 */
+  const loadStanding = useCallback(async (next: ISunungRawInputResponse, session: number) => {
+    if (!next.scoreSource) {
+      if (sessionRef.current === session) setStanding(null);
+      return;
+    }
+    try {
+      const value = await fetchMyStanding();
+      if (sessionRef.current === session) setStanding(value);
+    } catch {
+      // 누백이 없어도 다른 기능은 그대로 된다
+    }
+  }, []);
+
   const loadEditStatus = useCallback(async (session: number) => {
     try {
       const next = await fetchScoreEditStatusAPI();
@@ -187,13 +205,14 @@ export function SunungScoreProvider({ children }: { children: ReactNode }) {
       if (sessionRef.current !== session) return;
       apply(next);
       void loadEditStatus(session);
+      void loadStanding(next, session);
       void calculateIfChanged(next, session);
     } catch (e) {
       if (sessionRef.current !== session) return;
       setStatus('error');
       setError(messageOf(e, '성적을 불러오지 못했습니다. 네트워크를 확인해 주세요.'));
     }
-  }, [apply, loadEditStatus, calculateIfChanged]);
+  }, [apply, loadEditStatus, loadStanding, calculateIfChanged]);
 
   const save = useCallback(
     async (body: ISaveSunungRawInput) => {
@@ -203,11 +222,12 @@ export function SunungScoreProvider({ children }: { children: ReactNode }) {
         dirtyAtRef.current = Date.now();
         apply(next);
         void loadEditStatus(session);
+        void loadStanding(next, session);
         if (next.scoreSource) void ensureCalculated();
       }
       return next;
     },
-    [apply, loadEditStatus, ensureCalculated],
+    [apply, loadEditStatus, loadStanding, ensureCalculated],
   );
 
   // 로그인·로그아웃·계정 전환
@@ -219,6 +239,7 @@ export function SunungScoreProvider({ children }: { children: ReactNode }) {
     dirtyAtRef.current = 0;
     setRawInput(null);
     setEditStatus(null);
+    setStanding(null);
     setError(null);
     setCalcStatus('idle');
     setStatus('idle');
@@ -234,6 +255,7 @@ export function SunungScoreProvider({ children }: { children: ReactNode }) {
         error,
         calcStatus,
         hasUsableScore: !!rawInput?.scoreSource,
+        standing,
         refresh,
         save,
         ensureCalculated,

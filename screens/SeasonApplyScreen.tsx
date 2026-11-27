@@ -24,6 +24,10 @@ import Field from '../components/Field';
 import ApplyStatsPanel from '../components/ApplyStatsPanel';
 import CutSummary from '../components/CutSummary';
 import SunungScoreCard from '../components/SunungScoreCard';
+import GunOverviewEntry from '../components/GunOverviewEntry';
+import PastResultsPanel from '../components/PastResultsPanel';
+import TJungsiLockCard from '../components/TJungsiLockCard';
+import type { GunOverviewPreselect } from './GunOverviewScreen';
 import { useMockApplication } from '../lib/hooks/useMockApplication';
 import { useAuthContext } from '../lib/contexts/AuthContext';
 import { useSunungScore } from '../lib/contexts/SunungScoreContext';
@@ -124,7 +128,8 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
   const isSusi = seasonType === 'SUSI';
   const isJungsi = seasonType === 'JUNGSI';
   const { isAuthenticated } = useAuthContext();
-  const { rawInput, ensureCalculated } = useSunungScore();
+  const { rawInput, ensureCalculated, standing } = useSunungScore();
+  const myPercentile = standing?.cumulativePercentile ?? null;
   // 접수 기간이 아니면 로그인 회원도 저장 없이 합격예측만 본다 (비회원 체험과 같은 방식)
   const previewMode = !isAuthenticated || (!!season && !season.isOpen);
 
@@ -146,6 +151,8 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
   const [guestPreviews, setGuestPreviews] = useState<Record<string, GuestPreview>>({});
   const [previewing, setPreviewing] = useState(false);
   const [autoScore, setAutoScore] = useState<AutoScoreState>(AUTO_IDLE);
+  /** 카드별 '연도별 입결' 펼침 */
+  const [pastOpen, setPastOpen] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     setStatsBySlot({});
@@ -163,6 +170,26 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
     (applications as IMaSusiApplication[]).find((a) => a.slotNo === slotNo);
   const findJungsiApp = (gunType: GunType) =>
     (applications as IMaJungsiApplication[]).find((a) => a.gunType === gunType);
+
+  // ── '가·나·다군 한눈에 보기'에서 고른 모집단위로 지원 시트를 연다 ──
+  const preselect = route.params?.preselect as GunOverviewPreselect | undefined;
+  useEffect(() => {
+    if (!preselect) return;
+    navigation.setParams({ preselect: undefined });
+    if (!isJungsi) return;
+    const { gunType, target } = preselect;
+    if (!previewMode && findJungsiApp(gunType)) {
+      Alert.alert(
+        '이미 지원한 군',
+        `${gunType}군에는 이미 모의지원했어요. 바꾸려면 ${gunType}군 지원을 먼저 취소해 주세요.`,
+      );
+      return;
+    }
+    setForm({ ...EMPTY_FORM, visible: true, gunType, selected: target });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preselect]);
+
+  const openGunOverview = (gun?: GunType) => navigation.navigate('GunOverview', { gun: gun ?? '가' });
 
   // ── 내 환산점수 자동 채움 (정시 · 로그인) ─────────────────
   // 대학을 고르면 T정시가 내 수능 성적(가채점 원점수 → 예상 성적)으로 계산해 둔 환산점수를 읽어 점수 칸에 채운다.
@@ -432,6 +459,28 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
     </View>
   );
 
+  // ── 연도별 입결 펼치기 (정시) ───────────────────────────
+  const renderPast = (key: string, admissionId: number, withLock = true) => {
+    const open = !!pastOpen[key];
+    return (
+      <>
+        <TouchableOpacity
+          style={styles.pastToggle}
+          onPress={() => setPastOpen((prev) => ({ ...prev, [key]: !prev[key] }))}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          hitSlop={6}
+        >
+          <Ionicons name="bar-chart-outline" size={14} color={theme.colors.bronzeDeep} />
+          <Text style={styles.pastToggleText}>연도별 입결 {open ? '접기' : '보기'}</Text>
+          <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={13} color={theme.colors.bronzeDeep} />
+        </TouchableOpacity>
+        {open && <PastResultsPanel admissionId={admissionId} myPercentile={myPercentile} />}
+        {withLock && <TJungsiLockCard compact />}
+      </>
+    );
+  };
+
   // ── 지원 완료 카드 ──────────────────────────────────────
   const renderFilledCard = (
     app: IMaSusiApplication | IMaJungsiApplication,
@@ -515,6 +564,8 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
         )}
 
         {stats && <ApplyStatsPanel stats={stats} isSusi={isSusi} myScore={myScore} />}
+
+        {!isSusi && renderPast(`app-${app.id}`, targetId)}
       </View>
     );
   };
@@ -592,6 +643,7 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
         {!isSusi && <CutSummary minCut={preview.minCut} maxCut={preview.maxCut} risk={preview.risk} />}
 
         <ApplyStatsPanel stats={stats} isSusi={isSusi} myScore={score} preview />
+        {!isSusi && renderPast(`preview-${badge}`, selected.id)}
         <Text style={styles.previewNotice}>체험 결과는 서버에 저장되지 않습니다.</Text>
       </View>
     );
@@ -752,6 +804,7 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
               onPressLogin={() => navigation.navigate('Login')}
             />
           )}
+          {isJungsi && <GunOverviewEntry onOpen={openGunOverview} myPercentile={myPercentile} />}
           {!isAuthenticated && (
             <View style={styles.guestBanner}>
               <Ionicons name="eye-outline" size={18} color={theme.colors.bronzeDeep} />
@@ -884,6 +937,24 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
               }
             />
 
+            {isJungsi && (
+              <TouchableOpacity
+                style={styles.graphLink}
+                onPress={() => {
+                  const gun = form.gunType;
+                  setForm(EMPTY_FORM);
+                  openGunOverview(gun);
+                }}
+                accessibilityRole="button"
+              >
+                <Ionicons name="analytics-outline" size={16} color={theme.colors.bronzeDeep} />
+                <Text style={styles.graphLinkText}>
+                  {form.gunType ? `${form.gunType}군 대학을 ` : ''}작년 입결 그래프로 찾기
+                </Text>
+                <Ionicons name="chevron-forward" size={14} color={theme.colors.bronzeDeep} />
+              </TouchableOpacity>
+            )}
+
             {form.results.length > 0 && (
               <View style={styles.resultList}>
                 <Text style={styles.resultCount}>검색 결과 {form.results.length}건</Text>
@@ -932,6 +1003,7 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
 
         {/* 2. 내 점수 */}
         {form.selected && isJungsi && renderAutoScoreNote()}
+        {form.selected && isJungsi && renderPast(`form-${form.selected.id}`, form.selected.id, false)}
         {form.selected && <Field
           label={isSusi ? '내 내신 등급' : '내 환산점수'}
           placeholder={isSusi ? '1 ~ 9 사이 (예: 2.35)' : '예: 512.4'}
@@ -956,6 +1028,10 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
 }
 
 const styles = StyleSheet.create({
+  pastToggle: { marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', minHeight: 30 },
+  pastToggleText: { fontSize: 13, fontWeight: '700', color: theme.colors.bronzeDeep },
+  graphLink: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 36 },
+  graphLinkText: { fontSize: 13, fontWeight: '700', color: theme.colors.bronzeDeep },
   masthead: { paddingHorizontal: 20, minHeight: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   brandRow: { flexDirection: 'row', alignItems: 'center' },
   brandLogo: { width: 42, height: 48, marginLeft: -6, marginRight: 4 },

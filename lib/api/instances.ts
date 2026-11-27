@@ -87,6 +87,20 @@ export const jungsiAuthClient = axios.create({
 });
 
 /**
+ * T정시(Jungsi) 백엔드 공개 Client (인증·키 변환 없음) — 군별 모집단위 목록·연도별 입결
+ *
+ * 군별 목록은 한 군에 수천 건(압축 전 약 9MB)이라 응답 키 변환(camelize)을 돌리지 않는다.
+ * 화면용 값만 `lib/gun-overview.ts` 가 골라 읽는다.
+ */
+export const jungsiPublicClient = axios.create({
+  baseURL: config.apiUrlJungsi,
+  timeout: 60000,
+  headers: {
+    Accept: 'application/json',
+  },
+});
+
+/**
  * Spring Public API Client (인증 불필요) - Spring 백엔드
  */
 export const springPublicClient = axios.create({

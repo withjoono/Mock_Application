@@ -30,8 +30,10 @@
 (`POST /auth/login/email`). 계정과 JWT 의 주인은 여전히 Hub 다.
 
 DB는 Cloud SQL `geobukschool_prod` 를 **스키마 격리로 공유**하지만, 이 앱은 **DB에 직접 접속하지 않는다** — Hub API 경유다.
-단 하나의 예외: **수능 원점수(가채점) 입력과 환산점수 계산은 T정시(Jungsi) 백엔드 API 를 그대로 부른다**
-(`docs/context/sunung-raw-input.md`). T정시 코드를 이 리포에서 고치지 않는다.
+예외: **수능 원점수(가채점) 입력과 환산점수 계산은 T정시(Jungsi) 백엔드 API 를 그대로 부른다**
+(`docs/context/sunung-raw-input.md`). 가·나·다군 한눈에 보기·연도별 입결도 T정시 공개 API 를 읽기만 한다
+(`docs/context/gun-overview.md`). T정시 코드를 이 리포에서 고치지 않는다.
+**T모지는 무료라 예측컷(예상 최초컷·추합컷)과 대학별 유불리를 보여주지 않는다** — 유료 T정시 기능이다(2026-11-27 사용자 결정).
 
 ## 🚨 생태계 공통 규칙 (읽지 않고 작업 금지)
 
@@ -141,6 +143,7 @@ DB를 수정하는 모든 스크립트는 **인자 없이 실행하면 DRY-RUN**
 |---|---|---|---|
 | `hubPublicClient` / `hubAuthClient` | `apiUrlHub` | `http://localhost:4000` | `https://ts-back-nest-479305.du.r.appspot.com` ✅ |
 | `jungsiAuthClient` | `apiUrlJungsi` | `http://localhost:4002` | `https://jungsi-backend-dot-ts-back-nest-479305.du.r.appspot.com` ✅ (2026-11-25) |
+| `jungsiPublicClient` | `apiUrlJungsi` | 위와 같음 | 위와 같음 ✅ (2026-11-27, 공개 API·키 변환 없음 — `docs/context/gun-overview.md`) |
 | `publicClient` / `authClient` | `apiUrlNest` | `http://localhost:3001` | **`https://api.example.com`** ❌ 플레이스홀더 |
 | spring 클라이언트 | `apiUrlSpring` | `http://localhost:8080` | **`https://spring.example.com`** ❌ 플레이스홀더 |
 

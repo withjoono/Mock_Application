@@ -15,6 +15,7 @@ import MockApplyScreen from './screens/MockApplyScreen';
 import ScoreAnalysisScreen from './screens/ScoreAnalysisScreen';
 import SeasonApplyScreen from './screens/SeasonApplyScreen';
 import SunungRawInputScreen from './screens/SunungRawInputScreen';
+import GunOverviewScreen from './screens/GunOverviewScreen';
 import { LoginScreen, RegisterScreen } from './screens/AuthScreen';
 
 const Stack = createNativeStackNavigator();
@@ -39,6 +40,7 @@ function RootStack() {
       <Stack.Screen name="ScoreAnalysis" component={ScoreAnalysisScreen} />
       <Stack.Screen name="SeasonApply" component={SeasonApplyScreen} />
       <Stack.Screen name="SunungRawInput" component={SunungRawInputScreen} />
+      <Stack.Screen name="GunOverview" component={GunOverviewScreen} />
     </Stack.Navigator>
   );
 }
