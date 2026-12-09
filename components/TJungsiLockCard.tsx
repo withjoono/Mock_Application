@@ -7,6 +7,14 @@ import theme from '../lib/theme';
 export const TJUNGSI_URL = 'https://tjungsi.kr';
 
 /**
+ * T정시 3일 무료 이용권 (2026-12-09 사용자 요청: T모지에서 T정시 3일 무료를 써 보게 하는 유인).
+ * 공개 쿠폰 TJ3DAY — T정시 서버 코드에 들어 있다(Jungsi `jungsi-coupon.service.ts BUILTIN_TRIAL_COUPONS`).
+ * 이 주소로 열면 T정시 이용권 화면이 로그인 뒤 쿠폰을 자동으로 확인해, '3일 무료로 바로 열기' 한 번이면 열린다.
+ */
+export const TJUNGSI_TRIAL_CODE = 'TJ3DAY';
+export const TJUNGSI_TRIAL_URL = `${TJUNGSI_URL}/promo?coupon=${TJUNGSI_TRIAL_CODE}#preorder`;
+
+/**
  * 앱 안에서 T정시로 가는 버튼을 보일지.
  * 스토어 심사에서 "앱 밖 결제로 이끄는 버튼"으로 지적받으면 false 로 바꾸면 된다 — 안내 문구는 그대로 남는다.
  * (App Store 3.1.3 — 무료 앱이 앱 밖 유료 서비스로 구매를 유도하는 버튼·링크를 두는 것을 제한한다)
@@ -19,13 +27,13 @@ const LOCKED = [
 ];
 
 const open = () => {
-  Linking.openURL(TJUNGSI_URL).catch(() => undefined);
+  Linking.openURL(TJUNGSI_TRIAL_URL).catch(() => undefined);
 };
 
 /**
- * T모지에서 보여주지 않는 T정시 기능 안내 (2026-11-27 사용자 결정).
- * T모지는 환산점수·지난 입결·모의지원 등수까지, 예측컷·대학별 유불리는 T정시에서.
- * 앱 안에서는 가격·결제 문구를 쓰지 않는다(스토어 정책).
+ * T모지에서 보여주지 않는 T정시 기능 안내 (2026-11-27 사용자 결정) + T정시 3일 무료 이용권 권유(2026-12-09).
+ * T모지는 환산점수·지난 입결·모의지원 등수까지, 예측컷·대학별 유불리는 T정시에서 — 3일 무료로 먼저 써 보게 한다.
+ * 앱 안에서는 가격·결제 문구를 쓰지 않는다(스토어 정책). 무료 체험 안내만 한다.
  */
 export default function TJungsiLockCard({ compact = false }: { compact?: boolean }) {
   if (compact) {
@@ -38,7 +46,7 @@ export default function TJungsiLockCard({ compact = false }: { compact?: boolean
       >
         <Ionicons name="lock-closed" size={13} color={theme.colors.bronzeDeep} />
         <Text style={styles.stripText} numberOfLines={2} lineBreakStrategyIOS="hangul-word">
-          예상 최초컷·추합컷과 대학별 유불리는 <Text style={styles.stripStrong}>T정시</Text>에서 볼 수 있어요
+          예상 최초컷·추합컷과 대학별 유불리, <Text style={styles.stripStrong}>T정시 3일 무료</Text>로 바로 확인해 보세요
         </Text>
         {SHOW_TJUNGSI_LINK && <Ionicons name="open-outline" size={14} color={theme.colors.bronzeDeep} />}
       </Pressable>
@@ -49,9 +57,9 @@ export default function TJungsiLockCard({ compact = false }: { compact?: boolean
     <View style={styles.card}>
       <View style={styles.kickerRow}>
         <Ionicons name="lock-closed" size={14} color={theme.colors.bronzeDeep} />
-        <Text style={styles.kicker}>T정시에서만</Text>
+        <Text style={styles.kicker}>T정시 3일 무료</Text>
       </View>
-      <Text style={styles.title}>올해 컷 예측은 T정시에서</Text>
+      <Text style={styles.title}>올해 컷 예측, 3일 무료로 써 보세요</Text>
       <View style={styles.rows}>
         {LOCKED.map((item) => (
           <View key={item.title} style={styles.row}>
@@ -65,17 +73,22 @@ export default function TJungsiLockCard({ compact = false }: { compact?: boolean
           </View>
         ))}
       </View>
+      <View style={styles.codeRow}>
+        <Text style={styles.codeLabel}>쿠폰</Text>
+        <Text style={styles.code} selectable>{TJUNGSI_TRIAL_CODE}</Text>
+      </View>
       <Text style={styles.note} lineBreakStrategyIOS="hangul-word">
-        T모지에서는 내 환산점수, 작년까지의 입결, 모의지원 등수를 무료로 볼 수 있어요.
+        버튼을 누르면 쿠폰이 들어간 T정시 화면이 열려요. 이 앱과 같은 T스쿨 계정으로 로그인하고
+        '3일 무료로 바로 열기'를 누르면 72시간 동안 모든 정시 기능이 열립니다. 입력한 성적도 그대로 이어져요.
       </Text>
       {SHOW_TJUNGSI_LINK && (
         <Pressable
           onPress={open}
           accessibilityRole="link"
-          accessibilityLabel="T정시 열기"
+          accessibilityLabel="T정시 3일 무료로 써 보기"
           style={({ pressed }) => [styles.button, pressed && { opacity: 0.88 }]}
         >
-          <Text style={styles.buttonText}>T정시 열기</Text>
+          <Text style={styles.buttonText}>3일 무료로 써 보기</Text>
           <Ionicons name="open-outline" size={15} color={theme.colors.ivory} />
         </Pressable>
       )}
@@ -158,6 +171,30 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     color: theme.colors.textMuted,
+  },
+  codeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    alignSelf: 'flex-start',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: theme.radii.md,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: theme.colors.bronzeDeep,
+    backgroundColor: theme.colors.bronzeTint,
+  },
+  codeLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: theme.colors.bronzeDeep,
+  },
+  code: {
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: 2,
+    color: theme.colors.text,
   },
   note: {
     fontSize: 12,

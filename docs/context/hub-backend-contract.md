@@ -48,6 +48,10 @@ Hub 컨트롤러는 `@Controller('mock-application')` 이고 전역 `JwtAuthGuar
 
 ### `jungsi/my-score` — 내 T정시 환산점수 (2026-11-25)
 
+> ⚠️ **2026-12-09 운영 확인: 운영 Hub 에 이 라우트가 없다** (`GET /mock-application/jungsi/my-score` → 404 `Cannot GET`,
+> 같은 시각 `/mock-application/stats` 는 401). Hub `main`·원격 브랜치 어디에도 코드가 없다 — PC 에만 있거나 만들어지지 않았다.
+> 그동안 앱은 조회 실패로 처리해 환산점수를 직접 입력받는다(자동 채움 안 됨). Hub 에 넣어 배포해야 1.0.2 의 자동 채움이 산다.
+
 정시 시즌에서 고른 모집단위의 **내 환산점수·50%/70%컷·위험도**를 돌려준다. Hub 는 **읽기만** 한다 —
 T정시가 계산해 `jungsi.js_member_jungsi_recruitment_scores` 에 저장한 값을 raw 쿼리로 읽는다
 (성적은 `jungsi.js_member_jungsi_input_scores`, `exam_period='수능'`). 앱의 흐름은 `sunung-raw-input.md`.
@@ -68,6 +72,8 @@ Hub 전역 `ClassSerializerInterceptor` 가 Prisma `Decimal` 을 `{ s, e, d }` �
 그래서 예전에는 검색의 `min_cut`·`max_cut`, 내 지원의 `convertedScore`·`myGrade`·컷이 **깨진 객체**로 나갔다
 (앱 화면에서 '미입력'으로 보임). 지금은 모의지원 모듈이 숫자로 바꿔 준다 — raw 쿼리는 `::float8`, Prisma 행은 `plainDecimals()`.
 **이 모듈에서 Decimal 칸을 새로 돌려줄 때 같은 처리를 빼먹지 말 것.**
+> ⚠️ 2026-12-09 운영 확인: 비회원 검색(`guest/search/jungsi`)의 `min_cut`·`max_cut` 이 아직 `{ s, e, d }` 로 온다(위 수정이 운영에 없음).
+> 앱은 `lib/decimal.ts numberFrom` 으로 이 모양도 숫자로 읽는다(`SeasonApplyScreen toNumber`).
 비회원 `preview`는 입력 점수를 현재 분포에 대입해 예상 순위만 반환하며 `ma_*_application`에 아무 것도 저장하지 않는다.
 
 ## 3. `ma_*` 테이블 — `hub` 스키마에 있다

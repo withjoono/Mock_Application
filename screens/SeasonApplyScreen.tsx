@@ -50,6 +50,7 @@ import {
 } from '../lib/api/features/mock-application';
 import { SEASON_LABELS } from '../lib/season-labels';
 import { formatConvertedScore } from '../lib/sunung';
+import { numberFrom } from '../lib/decimal';
 
 const GUN_TYPES: GunType[] = ['가', '나', '다'];
 const SUSI_SLOTS = [1, 2, 3, 4, 5, 6];
@@ -110,11 +111,8 @@ const EMPTY_FORM: ApplyFormState = {
   scoreTouched: false,
 };
 
-const toNumber = (value: string | number | null | undefined) => {
-  if (value == null || value === '') return null;
-  const n = Number(value);
-  return Number.isFinite(n) ? n : null;
-};
+/** 서버 숫자 칸 — 문자열·숫자·Hub 의 Decimal 객체({ s, e, d }) 모두 읽는다 */
+const toNumber = (value: unknown) => numberFrom(value);
 
 export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
   const navigation = useNavigation<any>();
@@ -805,6 +803,7 @@ export default function SeasonApplyScreen({ season }: { season?: IMaSeason }) {
             />
           )}
           {isJungsi && <GunOverviewEntry onOpen={openGunOverview} myPercentile={myPercentile} />}
+          {isJungsi && <TJungsiLockCard compact />}
           {!isAuthenticated && (
             <View style={styles.guestBanner}>
               <Ionicons name="eye-outline" size={18} color={theme.colors.bronzeDeep} />

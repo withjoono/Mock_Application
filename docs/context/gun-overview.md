@@ -42,6 +42,12 @@ type: project
 - 지원 카드·체험 카드·지원 시트에 "연도별 입결 보기"(`components/PastResultsPanel.tsx`)와 T정시 안내 한 줄.
 - `CutSummary` 는 "작년 50%컷·70%컷", 위험도도 "작년 입결 기준"이라고 밝힌다.
 
+## T정시 3일 무료 이용권 권유 (2026-12-09)
+
+사용자 요청: "T모지에서 T정시 3일 무료 기능을 쓰라고 하는 유인". `TJungsiLockCard` 의 버튼·한 줄 안내가 모두
+`https://tjungsi.kr/promo?coupon=TJ3DAY#preorder` 를 연다 — T정시 화면이 로그인 뒤 쿠폰을 자동 확인해 '3일 무료로 바로 열기' 한 번이면 열린다.
+한 줄 안내는 지원 화면 '가·나·다군 한눈에 보기' 바로 아래에도 둔다. 쿠폰 규칙은 Jungsi `docs/context/coupons.md`.
+
 ## 스토어 정책 주의
 
 App Store 3.1.3 은 무료 앱이 앱 밖 유료 서비스로 구매를 유도하는 버튼·링크를 제한한다. 그래서 앱 안 문구에는 가격·결제·이용권을
