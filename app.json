@@ -23,7 +23,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0F0D0B"
+        "backgroundColor": "#FFFFFF"
       },
       "package": "kr.tskool.mockapply",
       "versionCode": 1,
